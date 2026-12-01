@@ -35,6 +35,7 @@
 #   root-tier   system/usr-local-sbin/*  -> /usr/local/sbin/*          (sudo install, 0755)
 #               system/etc-sudoers.d/*   -> /etc/sudoers.d/*           (sudo install, 0440 + visudo -c)
 #               system/etc-udev-rules.d/* -> /etc/udev/rules.d/*       (sudo install, 0644; reload+trigger on change)
+#               system/etc-sddm.conf.d/* -> /etc/sddm.conf.d/*         (sudo install, 0644; only when changed; no sddm restart)
 #
 # Debug/timing: pass --debug (or set MYSYS_DEBUG=1) to time each deploy step and
 # print a "slowest first" summary at the end. Timing is measured at THIS orchestrator
@@ -77,7 +78,7 @@ done
 #   - desktop-entries before ethan-shortcuts (hotkeys bind to deployed .desktops).
 INSTALLERS=(
   run-builders             # regenerate artifacts before shipping them
-  root-tier                # host scripts + sudoers drop-ins (sudo)
+  root-tier                # host scripts, sudoers/udev/sddm drop-ins (sudo)
   ethan-bashrc             # ethan's .bashrc.d modules
   ethan-ssh                # ethan's SSH config + keys for todo-hub (before todo-ethan/sync)
   todo-ethan               # reviewed todo bin -> ethan's ~/.local/bin (before todo-capture)

@@ -2,7 +2,7 @@
 set -euo pipefail
 source "$(cd "$(dirname "$(readlink -f "$0")")" && pwd)/common.sh"
 
-# --- root-tier: host scripts + sudoers drop-ins (need root) ---
+# --- root-tier: host scripts, sudoers/udev/sddm drop-ins (need root) ---
 deploy_root_tier() {
     local f base rel tmp
     for f in "$REPO_ROOT"/system/usr-local-sbin/*; do
@@ -47,6 +47,24 @@ deploy_root_tier() {
         sudo udevadm control --reload-rules
         sudo udevadm trigger --subsystem-match=hidraw --action=add
         say "root-tier: reloaded udev rules and retriggered hidraw"
+    fi
+
+    # SDDM drop-ins (e.g. the Wayland greeter). Compared to the live copy FIRST, so
+    # an unchanged file is neither re-installed nor sent through the review prompt.
+    # sddm is deliberately NOT restarted: that would kill the running desktop
+    # session. A change takes effect at the next login screen (logout or reboot).
+    if [ -d "$REPO_ROOT"/system/etc-sddm.conf.d ]; then
+        for f in "$REPO_ROOT"/system/etc-sddm.conf.d/*; do
+            [ -e "$f" ] || continue
+            base="$(basename "$f")"; rel="system/etc-sddm.conf.d/$base"
+            if cmp -s "$f" "/etc/sddm.conf.d/$base" 2>/dev/null; then
+                say "root-tier: /etc/sddm.conf.d/$base already current"
+                continue
+            fi
+            review_gate "$rel" || { say "   skipped $base"; continue; }
+            sudo install -o root -g root -m 0644 -D "$f" "/etc/sddm.conf.d/$base"
+            say "root-tier: installed /etc/sddm.conf.d/$base (applies at next login screen)"
+        done
     fi
 
     # world-readable host data (the shared protect-core ruleset consumed by
