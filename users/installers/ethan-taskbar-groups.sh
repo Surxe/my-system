@@ -17,6 +17,10 @@ source "$(cd "$(dirname "$(readlink -f "$0")")" && pwd)/common.sh"
 # gated on plugin id `org.surxe.launchergroup` — a stray marker on a real widget
 # (task manager, now-playing, …) can never make this touch it.
 #
+# Panel pinning: each panel whose Launcher Group widgets all belong to one conf
+# connector gets its lastScreen asserted to that connector's index, undoing
+# Plasma's panel reshuffle on display hotplug.
+#
 # Monitor<->panel mapping: conf sections are keyed by CONNECTOR (kscreen output
 # name); the appletsrc stores a screen index per panel (lastScreen), bridged via
 # kscreen display priority (index = priority - 1), read live. Needs an active ethan
@@ -121,8 +125,30 @@ panels = [h[1] for h, kv in G.items()
 if not panels:
     sys.stderr.write("taskbar-groups: no panels found — aborting\n"); sys.exit(2)
 
+def panel_groups(P):
+    return {(gen(P, h[3]).get("groupName", "") or "").strip()
+            for h in G if len(h) == 4 and h[0] == "Containments" and h[1] == P
+            and h[2] == "Applets" and plugin(P, h[3]) == LG} - {""}
+
+# Pin each panel to its monitor: a panel is identified by the Launcher Group
+# widgets it holds, so if it holds groups declared under exactly one connector,
+# its lastScreen must be that connector's index. Plasma reshuffles lastScreen on
+# display hotplug (e.g. plugging in a TV), which swaps taskbars between monitors.
+want_screen = {}
 for P in panels:
-    ls = G.get(("Containments", P), {}).get("lastScreen")
+    owners = {conn for conn, c in conf.items()
+              if conn in conn_index and panel_groups(P) & set(c["groups"])}
+    if len(owners) == 1:
+        conn = owners.pop()
+        want_screen[P] = conn_index[conn]
+        if G.get(("Containments", P), {}).get("lastScreen") != str(conn_index[conn]):
+            actions.append((P, "-", "lastScreen", str(conn_index[conn])))
+    elif len(owners) > 1:
+        sys.stderr.write("taskbar-groups: panel %s holds groups from several connectors "
+                         "(%s) — lastScreen left alone\n" % (P, ", ".join(sorted(owners))))
+
+for P in panels:
+    ls = want_screen.get(P, G.get(("Containments", P), {}).get("lastScreen"))
     if ls is None:
         continue
     try:
@@ -202,7 +228,12 @@ PY
     local cid aid key val
     while IFS=$'\t' read -r cid aid key val; do
         [ -n "$cid" ] || continue
-        if [ "$val" = "__MYSYS_DELETE__" ]; then
+        if [ "$aid" = "-" ]; then
+            # containment-level key (panel's lastScreen), not an applet's General
+            "${run[@]}" "$kw" --file plasma-org.kde.plasma.desktop-appletsrc \
+                --group Containments --group "$cid" --key "$key" "$val"
+            say "ethan-tier: taskbar-groups set $key=$val on panel $cid"
+        elif [ "$val" = "__MYSYS_DELETE__" ]; then
             "${run[@]}" "$kw" --file plasma-org.kde.plasma.desktop-appletsrc \
                 --group Containments --group "$cid" --group Applets --group "$aid" \
                 --group Configuration --group General --key "$key" --delete
