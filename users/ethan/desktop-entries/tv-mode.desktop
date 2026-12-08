@@ -1,0 +1,9 @@
+[Desktop Entry]
+# source: my-system  # via /add-shortcut (do not hand-edit; regenerate)
+Type=Application
+Name=TV Mode
+Comment=Toggle the 55-inch TV on (primary) / off (AoC monitor primary)
+Exec=/home/ethan/.local/bin/tv-mode
+Icon=video-television
+Terminal=false
+Categories=Utility;

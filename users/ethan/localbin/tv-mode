@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+#
+# tv-mode — toggle the 55" 4K TV on and off.
+#
+#   ON  : enable the TV (HDMI-A-2) and make it primary; AoC + Dell stay on as
+#         secondaries.
+#   OFF : disable the TV and restore the AoC monitor (DP-1) as primary.
+#
+# State is read from the DRM connector (/sys/class/drm/card*-HDMI-A-2/enabled),
+# which KWin flips off/on exactly with the output's CRTC — so no parsing of
+# kscreen-doctor's human-readable output is needed. kscreen-doctor is used only
+# to apply the change (enable/disable/primary), on Wayland.
+#
+# Authored in users/ethan/localbin/ and copied to ~/.local/bin by install.sh.
+
+set -euo pipefail
+
+TV="HDMI-A-2"   # 55" 4K TV ("Beyond TV", 3840x2160)
+MAIN="DP-1"     # AoC 24G2W1G4 — the normal primary monitor
+
+KSCREEN="$(command -v kscreen-doctor || true)"
+
+die() {
+  local msg="TV Mode: $1"
+  echo "$msg" >&2
+  {
+    echo "== tv-mode failure: $msg"
+    echo "TV=$TV MAIN=$MAIN KSCREEN=$KSCREEN"
+    echo "tv_enabled_file=${tv_enabled_file:-} tv_state=${tv_state:-}"
+  } >>/tmp/tv-mode.log 2>/dev/null || true
+  if command -v kdialog >/dev/null 2>&1; then
+    kdialog --error "$msg" 2>/dev/null || true
+  fi
+  exit 1
+}
+
+notify() {
+  echo "$1"
+  if command -v kdialog >/dev/null 2>&1; then
+    kdialog --passivepopup "$1" 5 2>/dev/null || true
+  fi
+}
+
+[ -n "$KSCREEN" ] || die "kscreen-doctor not found"
+
+# Find the TV's DRM enabled-state file (glob tolerates card numbering changes).
+tv_enabled_file=""
+for f in /sys/class/drm/card*-"$TV"/enabled; do
+  [ -e "$f" ] && { tv_enabled_file="$f"; break; }
+done
+[ -n "$tv_enabled_file" ] || die "TV output ($TV) not found in /sys/class/drm"
+
+tv_state="$(cat "$tv_enabled_file" 2>/dev/null || true)"
+
+case "$tv_state" in
+  enabled)
+    "$KSCREEN" "output.${TV}.disable" "output.${MAIN}.primary" \
+      || die "failed to disable the TV"
+    notify 'TV Mode OFF: AoC monitor is primary again'
+    ;;
+  disabled)
+    "$KSCREEN" "output.${TV}.enable" "output.${TV}.primary" \
+      || die "failed to enable the TV"
+    notify 'TV Mode ON: 55" TV is primary'
+    ;;
+  *)
+    die "unexpected DRM state '$tv_state' for $TV"
+    ;;
+esac
