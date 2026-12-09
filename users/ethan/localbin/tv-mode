@@ -1,68 +1,158 @@
 #!/usr/bin/env bash
 #
-# tv-mode — toggle the 55" 4K TV on and off.
+# tv-mode -- toggle "couch mode" on the 55" 4K TV.
 #
-#   ON  : enable the TV (HDMI-A-2) and make it primary; AoC + Dell stay on as
-#         secondaries.
-#   OFF : disable the TV and restore the AoC monitor (DP-1) as primary.
+#   ON  : snapshot the current desk layout (which outputs are on, their
+#         position, scale and priority), then enable the TV as the ONLY
+#         output, make it primary and set a large UI scale so the desktop is
+#         readable from across the room. Every other output is disabled.
+#         Panels: the desk panel holding the `coding` group (+ media group,
+#         window list) is moved onto the TV in place of the AoC panel (which has
+#         the now-playing widget), with the `firefox` launchers folded into
+#         `coding` -- see tv-mode-panels.
+#   OFF : disable the TV and restore the snapshot exactly (outputs, positions,
+#         scales, primary). With no snapshot (e.g. TV was turned on by hand),
+#         falls back to enabling every other connected output with MAIN primary.
+#         Panels are restored from tv-mode-panels' saved state.
 #
-# State is read from the DRM connector (/sys/class/drm/card*-HDMI-A-2/enabled),
-# which KWin flips off/on exactly with the output's CRTC — so no parsing of
-# kscreen-doctor's human-readable output is needed. kscreen-doctor is used only
-# to apply the change (enable/disable/primary), on Wayland.
+# plasmashell is stopped around the switch (and restarted on any exit): it saves
+# its panel config on quit and re-assigns panels on screen changes, either of
+# which would clobber the panel edit.
+#
+# State: TV on/off is read from the DRM connector
+# (/sys/class/drm/card*-<TV>/enabled), which KWin flips with the output's CRTC.
+# The layout snapshot is `kscreen-doctor -j`, stored under
+# ${XDG_STATE_HOME:-~/.local/state}/tv-mode/. All changes go through ONE
+# kscreen-doctor call, so KWin applies them atomically (the TV is enabled in
+# the same config that disables the others -- never zero outputs).
+#
+# Env overrides:
+#   TV_SCALE   UI scale on the TV (default 3 -> 1280x720 logical on 4K).
 #
 # Authored in users/ethan/localbin/ and copied to ~/.local/bin by install.sh.
 
 set -euo pipefail
 
-TV="HDMI-A-2"   # 55" 4K TV ("Beyond TV", 3840x2160)
-MAIN="DP-1"     # AoC 24G2W1G4 — the normal primary monitor
+TV="HDMI-A-2"                 # 55" 4K TV ("Beyond TV", 3840x2160)
+MAIN="DP-1"                   # AoC 24G2W1G4 -- the normal primary monitor
+TV_SCALE="${TV_SCALE:-3}"     # 3 = 1280x720 logical; 2.5 = 1536x864
+
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/tv-mode"
+SNAPSHOT="$STATE_DIR/layout.json"
+PANEL_STATE="$STATE_DIR/panels.json"
+PANELS="$(dirname "$(readlink -f "$0")")/tv-mode-panels"
+LOG="$STATE_DIR/tv-mode.log"   # in ethan's own space: /tmp files owned by
+                               # another user are unwritable (protected_regular)
+mkdir -p "$STATE_DIR"
 
 KSCREEN="$(command -v kscreen-doctor || true)"
 
+plasma_stopped=0
+plasma_stop() {
+  systemctl --user stop plasma-plasmashell.service >>"$LOG" 2>&1 || return 1
+  plasma_stopped=1
+}
+plasma_start() {
+  [ "$plasma_stopped" = 1 ] || return 0
+  plasma_stopped=0
+  systemctl --user start plasma-plasmashell.service >>"$LOG" 2>&1 || true
+}
+trap plasma_start EXIT
+
+# Panel edit is best effort: a failure is logged and the display switch stands.
+panels() {
+  "$PANELS" "$1" "$PANEL_STATE" >>"$LOG" 2>&1 \
+    || echo "panel layout not changed ($1) -- see $LOG" >&2
+}
+
 die() {
-  local msg="TV Mode: $1"
+  local msg="TV Mode: $1 (details: $LOG)"
+  plasma_start
   echo "$msg" >&2
   {
-    echo "== tv-mode failure: $msg"
-    echo "TV=$TV MAIN=$MAIN KSCREEN=$KSCREEN"
-    echo "tv_enabled_file=${tv_enabled_file:-} tv_state=${tv_state:-}"
-  } >>/tmp/tv-mode.log 2>/dev/null || true
-  if command -v kdialog >/dev/null 2>&1; then
-    kdialog --error "$msg" 2>/dev/null || true
-  fi
+    echo "== $(date -Is) tv-mode failure: $msg"
+    echo "TV=$TV MAIN=$MAIN TV_SCALE=$TV_SCALE tv_state=${tv_state:-}"
+    echo "args: ${args[*]:-}"
+  } >>"$LOG" 2>/dev/null || true
+  command -v kdialog >/dev/null 2>&1 && kdialog --error "$msg" 2>/dev/null || true
   exit 1
 }
 
 notify() {
   echo "$1"
-  if command -v kdialog >/dev/null 2>&1; then
-    kdialog --passivepopup "$1" 5 2>/dev/null || true
-  fi
+  command -v kdialog >/dev/null 2>&1 && kdialog --passivepopup "$1" 5 2>/dev/null || true
 }
 
 [ -n "$KSCREEN" ] || die "kscreen-doctor not found"
+command -v jq >/dev/null 2>&1 || die "jq not found"
 
-# Find the TV's DRM enabled-state file (glob tolerates card numbering changes).
-tv_enabled_file=""
-for f in /sys/class/drm/card*-"$TV"/enabled; do
-  [ -e "$f" ] && { tv_enabled_file="$f"; break; }
-done
-[ -n "$tv_enabled_file" ] || die "TV output ($TV) not found in /sys/class/drm"
+drm_state() {  # drm_state <connector> -> enabled|disabled|""
+  local f
+  for f in /sys/class/drm/card*-"$1"/enabled; do
+    [ -e "$f" ] && { cat "$f"; return; }
+  done
+}
 
-tv_state="$(cat "$tv_enabled_file" 2>/dev/null || true)"
+connected_outputs() {  # every connected connector name, from DRM
+  local d n
+  for d in /sys/class/drm/card*-*/; do
+    [ "$(cat "$d/status" 2>/dev/null)" = connected ] || continue
+    n="$(basename "$d")"; echo "${n#card*-}"
+  done
+}
+
+tv_state="$(drm_state "$TV")"
+[ -n "$tv_state" ] || die "TV output ($TV) not found in /sys/class/drm"
+
+args=()
 
 case "$tv_state" in
-  enabled)
-    "$KSCREEN" "output.${TV}.disable" "output.${MAIN}.primary" \
-      || die "failed to disable the TV"
-    notify 'TV Mode OFF: AoC monitor is primary again'
+  disabled)  # ---- turn TV mode ON ----
+    "$KSCREEN" -j >"$SNAPSHOT.tmp" 2>/dev/null && jq -e .outputs "$SNAPSHOT.tmp" >/dev/null \
+      && mv "$SNAPSHOT.tmp" "$SNAPSHOT" \
+      || { rm -f "$SNAPSHOT.tmp"; die "could not snapshot the current layout"; }
+
+    args+=("output.$TV.enable" "output.$TV.position.0,0" "output.$TV.scale.$TV_SCALE" "output.$TV.primary")
+    while read -r name; do
+      [ "$name" = "$TV" ] || args+=("output.$name.disable")
+    done < <(jq -r '.outputs[] | select(.enabled) | .name' "$SNAPSHOT")
+
+    plasma_stop || die "could not stop plasmashell"
+    "$KSCREEN" "${args[@]}" >>"$LOG" 2>&1 || die "failed to switch to the TV"
+    panels on
+    plasma_start
+    notify "TV Mode ON: TV only, scale ${TV_SCALE}x"
     ;;
-  disabled)
-    "$KSCREEN" "output.${TV}.enable" "output.${TV}.primary" \
-      || die "failed to enable the TV"
-    notify 'TV Mode ON: 55" TV is primary'
+
+  enabled)   # ---- turn TV mode OFF ----
+    if [ -s "$SNAPSHOT" ]; then
+      # Re-enable whatever was on before, with its position + scale; the
+      # highest-priority (lowest number) one becomes primary again.
+      while read -r name x y scale; do
+        [ "$name" = "$TV" ] && continue
+        args+=("output.$name.enable" "output.$name.position.$x,$y" "output.$name.scale.$scale")
+      done < <(jq -r '.outputs[] | select(.enabled)
+                      | "\(.name) \(.pos.x // 0) \(.pos.y // 0) \(.scale // 1)"' "$SNAPSHOT")
+      primary="$(jq -r --arg tv "$TV" '[.outputs[] | select(.enabled and .name != $tv)]
+                        | sort_by(.priority // 99) | .[0].name // empty' "$SNAPSHOT")"
+    else
+      # No snapshot: enable every other connected output, KWin remembers positions.
+      while read -r name; do
+        [ "$name" = "$TV" ] || args+=("output.$name.enable")
+      done < <(connected_outputs)
+      primary="$MAIN"
+    fi
+    [ ${#args[@]} -gt 0 ] || die "no other outputs to restore -- leaving the TV on"
+    args+=("output.${primary:-$MAIN}.primary" "output.$TV.disable")
+
+    plasma_stop || die "could not stop plasmashell"
+    "$KSCREEN" "${args[@]}" >>"$LOG" 2>&1 || die "failed to restore the desk layout"
+    panels off
+    plasma_start
+    rm -f "$SNAPSHOT"
+    notify "TV Mode OFF: desk monitors restored (${primary:-$MAIN} primary)"
     ;;
+
   *)
     die "unexpected DRM state '$tv_state' for $TV"
     ;;
