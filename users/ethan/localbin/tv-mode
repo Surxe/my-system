@@ -15,9 +15,12 @@
 #         falls back to enabling every other connected output with MAIN primary.
 #         Panels are restored from tv-mode-panels' saved state.
 #
-# plasmashell is stopped around the switch (and restarted on any exit): it saves
-# its panel config on quit and re-assigns panels on screen changes, either of
-# which would clobber the panel edit.
+# Order: switch outputs (plasmashell still running), wait for KWin to settle,
+# THEN stop plasmashell, edit the panels and start it (restarted on any exit).
+# Stopping it first and starting it right after the switch raced KWin: it came
+# up while outputs were still changing ("no outputs - placeholder screen") and
+# never placed the panel on the TV. It is stopped for the edit because it saves
+# its panel config on quit, which would clobber the change.
 #
 # State: TV on/off is read from the DRM connector
 # (/sys/class/drm/card*-<TV>/enabled), which KWin flips with the output's CRTC.
@@ -58,6 +61,17 @@ plasma_start() {
   systemctl --user start plasma-plasmashell.service >>"$LOG" 2>&1 || true
 }
 trap plasma_start EXIT
+
+# wait_tv <enabled|disabled>: poll the TV's DRM state until the switch has
+# landed (max ~5s), then give KWin a moment to finish announcing outputs.
+wait_tv() {
+  local _
+  for _ in $(seq 50); do
+    [ "$(drm_state "$TV")" = "$1" ] && break
+    sleep 0.1
+  done
+  sleep 1
+}
 
 panel_err=""
 # Panel edit is best effort: a failure is logged and the display switch stands.
@@ -121,8 +135,9 @@ case "$tv_state" in
       [ "$name" = "$TV" ] || args+=("output.$name.disable")
     done < <(jq -r '.outputs[] | select(.enabled) | .name' "$SNAPSHOT")
 
-    plasma_stop || die "could not stop plasmashell"
     "$KSCREEN" "${args[@]}" >>"$LOG" 2>&1 || die "failed to switch to the TV"
+    wait_tv enabled
+    plasma_stop || die "could not stop plasmashell"
     panels on
     plasma_start
     [ -z "$panel_err" ] || notify "TV Mode: $panel_err"
@@ -150,8 +165,9 @@ case "$tv_state" in
     [ ${#args[@]} -gt 0 ] || die "no other outputs to restore -- leaving the TV on"
     args+=("output.${primary:-$MAIN}.primary" "output.$TV.disable")
 
-    plasma_stop || die "could not stop plasmashell"
     "$KSCREEN" "${args[@]}" >>"$LOG" 2>&1 || die "failed to restore the desk layout"
+    wait_tv disabled
+    plasma_stop || die "could not stop plasmashell"
     panels off
     plasma_start
     [ -z "$panel_err" ] || notify "TV Mode: $panel_err"
