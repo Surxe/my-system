@@ -29,6 +29,8 @@
 #                                        -> ~ethan/.config/kglobalshortcutsrc   (per-key merge)
 #               users/ethan/kde-xkb-options.conf
 #                                        -> ~ethan/.config/kxkbrc [Layout] Options (list merge)
+#               users/ethan/kde-input-devices.conf
+#                                        -> ~ethan/.config/kcminputrc [Libinput] per device (per-key; live via KWin D-Bus)
 #               (cross-repo) spotifixed/spotifixed/
 #                                        -> ~ethan/.local/share/spotifixed/spotifixed/
 #                                                                      (extracted from the checked-out commit; gated vs its origin/main)
@@ -90,6 +92,7 @@ INSTALLERS=(
   desktop-entries          # .desktop launchers -> ethan's menu + desktop
   ethan-shortcuts          # global hotkeys -> ~ethan/.config/kglobalshortcutsrc
   ethan-xkb-options        # xkb options (caps:menu) merged into ~ethan/.config/kxkbrc
+  ethan-input-devices      # per-device input settings (TV keyboard scroll) -> ~ethan/.config/kcminputrc
   ethan-plasmarc           # plasmarc tweaks (tooltip delay) -> ~ethan/.config/plasmarc
   ethan-plasmoids          # local Plasma widgets (launcher-group) -> ethan's ~/.local/share
   ethan-taskbar-groups     # assert launcher-group + minimized-TM config from conf

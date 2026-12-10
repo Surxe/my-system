@@ -91,10 +91,13 @@ to `false`.
 
 **TV mode** (`users/ethan/localbin/tv-mode`) temporarily rearranges this: with
 only the TV on, the TV is screen 0, which would show just the DP-1 panel. Its
-helper `tv-mode-panels` swaps `lastScreen` between the `coding` panel and the
-screen-0 panel (plus their tray containments) and prepends the `firefox`
-launchers to `coding`, so the TV gets every launcher group and the window list
-but not the now-playing widget. The original values are saved to
+helper `tv-mode-panels` swaps `lastScreen` between the `coding` (Dell) panel and
+the screen-0 panel (plus their tray containments), copies the `firefox` launchers
+into the TV-only `tv-firefox` group (declared empty in the conf, right of
+`media`, so it is zero-width on the desk), and sets a leading `gap` on `media`
+and `tv-firefox`. The TV then reads `coding | media | firefox` plus the window
+list, without the now-playing widget. Groups stay separate widgets because a
+single widget orders its icons by running state, not by group. The original values are saved to
 `~/.local/state/tv-mode/panels.json` and written back when TV mode ends. While
 TV mode is on, the taskbar-groups installer leaves both panels alone, because
 neither panel's connector is enabled.

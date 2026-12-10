@@ -6,10 +6,10 @@
 #         position, scale and priority), then enable the TV as the ONLY
 #         output, make it primary and set a large UI scale so the desktop is
 #         readable from across the room. Every other output is disabled.
-#         Panels: the desk panel holding the `coding` group (+ media group,
-#         window list) is moved onto the TV in place of the AoC panel (which has
-#         the now-playing widget), with the `firefox` launchers folded into
-#         `coding` -- see tv-mode-panels.
+#         Panels: the Dell panel (coding + media groups, window list) is moved
+#         onto the TV in place of the AoC panel (which has the now-playing
+#         widget); its TV-only `tv-firefox` group is filled with the firefox
+#         launchers and the groups get gaps between them -- see tv-mode-panels.
 #   OFF : disable the TV and restore the snapshot exactly (outputs, positions,
 #         scales, primary). With no snapshot (e.g. TV was turned on by hand),
 #         falls back to enabling every other connected output with MAIN primary.
@@ -59,10 +59,14 @@ plasma_start() {
 }
 trap plasma_start EXIT
 
+panel_err=""
 # Panel edit is best effort: a failure is logged and the display switch stands.
 panels() {
-  "$PANELS" "$1" "$PANEL_STATE" >>"$LOG" 2>&1 \
-    || echo "panel layout not changed ($1) -- see $LOG" >&2
+  local err
+  if ! err="$("$PANELS" "$1" "$PANEL_STATE" 2>&1)"; then
+    echo "$err" >>"$LOG"
+    panel_err="panels not changed: ${err##*tv-mode-panels: }"
+  fi
 }
 
 die() {
@@ -121,6 +125,7 @@ case "$tv_state" in
     "$KSCREEN" "${args[@]}" >>"$LOG" 2>&1 || die "failed to switch to the TV"
     panels on
     plasma_start
+    [ -z "$panel_err" ] || notify "TV Mode: $panel_err"
     notify "TV Mode ON: TV only, scale ${TV_SCALE}x"
     ;;
 
@@ -149,6 +154,7 @@ case "$tv_state" in
     "$KSCREEN" "${args[@]}" >>"$LOG" 2>&1 || die "failed to restore the desk layout"
     panels off
     plasma_start
+    [ -z "$panel_err" ] || notify "TV Mode: $panel_err"
     rm -f "$SNAPSHOT"
     notify "TV Mode OFF: desk monitors restored (${primary:-$MAIN} primary)"
     ;;

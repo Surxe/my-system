@@ -12,8 +12,12 @@ the window-list task manager) has no screen. "on" therefore:
   - swaps lastScreen between the HOST panel (the one holding Launcher Group
     HOST_GROUP) and the panel currently on screen 0, so the host lands on the TV,
     along with each panel's embedded system-tray containment;
-  - prepends the launchers of each MERGE_GROUPS widget (on the panel that is
-    now hidden) to the HOST_GROUP widget, so nothing is lost on the TV.
+  - fills each TV-only Launcher Group (TV_FILL, kept EMPTY on the desk so it
+    collapses to zero width there) with the launchers of the group it mirrors
+    from the now-hidden panel -- each group stays its own widget, because one
+    widget orders by running state, not by group;
+  - sets a leading `gap` on every TV_ORDER group but the first, so the TV reads
+    `coding | media | firefox` (Dell's groups, then the AoC's) with space between.
 
 Every original value is written to <state-file> first; "off" writes them back.
 Must run while plasmashell is STOPPED (it saves its config on exit, which would
@@ -28,8 +32,10 @@ import re
 import subprocess
 import sys
 
-HOST_GROUP = "coding"          # its panel goes on the TV (no now-playing widget)
-MERGE_GROUPS = ["firefox"]     # launchers folded into HOST_GROUP while on the TV
+HOST_GROUP = "coding"                  # its panel goes on the TV (no now-playing widget)
+TV_FILL = {"tv-firefox": "firefox"}    # TV-only group on the host panel <- group it mirrors
+TV_ORDER = ["coding", "media", "tv-firefox"]   # left to right on the TV
+GAP_PX = 32                            # gap between groups on the TV (logical px)
 LG = "org.surxe.launchergroup"
 
 RC = "plasma-org.kde.plasma.desktop-appletsrc"
@@ -77,9 +83,10 @@ def plan(G):
             name = gen(cid, aid).get("groupName", "").strip()
             if name:
                 widget[name] = (cid, aid)
-    for name in [HOST_GROUP] + MERGE_GROUPS:
+    for name in set([HOST_GROUP] + TV_ORDER + list(TV_FILL) + list(TV_FILL.values())):
         if name not in widget:
-            die("no Launcher Group widget named '%s'" % name)
+            die("no Launcher Group widget named '%s' (add it in the GUI: Dell panel, "
+                "right of 'media', Group name '%s')" % (name, name))
 
     def screen(cid):
         return G.get(("Containments", cid), {}).get("lastScreen")
@@ -115,17 +122,16 @@ def plan(G):
         if tray:
             setscreen(tray, value)
 
-    hc, ha = widget[HOST_GROUP]
-    old = gen(hc, ha).get("launchers")
-    merged = []
-    for name in MERGE_GROUPS + [HOST_GROUP]:
+    def setgen(name, key, value):
         c, a = widget[name]
-        for url in (gen(c, a).get("launchers") or "").split(","):
-            url = url.strip()
-            if url and url not in merged:
-                merged.append(url)
-    acts.append((("Containments", hc, "Applets", ha, "Configuration", "General"),
-                 "launchers", ",".join(merged), old))
+        acts.append((("Containments", c, "Applets", a, "Configuration", "General"),
+                     key, value, gen(c, a).get(key)))
+
+    for tv_name, src in TV_FILL.items():
+        sc, sa = widget[src]
+        setgen(tv_name, "launchers", gen(sc, sa).get("launchers") or "")
+    for name in TV_ORDER[1:]:
+        setgen(name, "gap", str(GAP_PX))
     return acts
 
 
@@ -143,7 +149,7 @@ def main():
         os.replace(state + ".tmp", state)
         for g, k, new, _old in acts:
             kwrite(g, k, new)
-        print("panels: '%s' panel on the TV, +%s launchers" % (HOST_GROUP, "+".join(MERGE_GROUPS)))
+        print("panels: '%s' panel on the TV as %s" % (HOST_GROUP, " | ".join(TV_ORDER)))
     else:
         if not os.path.exists(state):
             print("panels: no saved panel state, nothing to restore")
