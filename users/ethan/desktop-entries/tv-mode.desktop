@@ -2,7 +2,7 @@
 # source: my-system  # via /add-shortcut (do not hand-edit; regenerate)
 Type=Application
 Name=TV Mode
-Comment=Toggle the 55-inch TV on (primary) / off (AoC monitor primary)
+Comment=Toggle TV-only couch mode (big UI scale, desk monitors off) / restore desk layout
 Exec=/home/ethan/.local/bin/tv-mode
 Icon=video-television
 Terminal=false

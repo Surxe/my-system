@@ -15,6 +15,11 @@
     <entry name="groupName" type="String">
       <default></default>
     </entry>
+    <!-- Leading gap in px, shown only while the widget has visible icons
+         (0 = none). Set by tv-mode to space groups apart on the TV. -->
+    <entry name="gap" type="Int">
+      <default>0</default>
+    </entry>
     <!-- 0 = follow panel thickness. -->
     <entry name="iconSize" type="Int">
       <default>0</default>

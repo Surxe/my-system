@@ -89,6 +89,19 @@ to `false`.
 - **DP-1**: `firefox` (dolphin, discord, firefox, steam, my-shortcuts, missioncenter), plus the
   empty task manager (`show-minimized-tasks false` — shows all windows).
 
+**TV mode** (`users/ethan/localbin/tv-mode`) temporarily rearranges this: with
+only the TV on, the TV is screen 0, which would show just the DP-1 panel. Its
+helper `tv-mode-panels` swaps `lastScreen` between the `coding` (Dell) panel and
+the screen-0 panel (plus their tray containments), copies the `firefox` launchers
+into the TV-only `tv-firefox` group (declared empty in the conf, right of
+`media`, so it is zero-width on the desk), and sets a leading `gap` on `media`
+and `tv-firefox`. The TV then reads `coding | media | firefox` plus the window
+list, without the now-playing widget. Groups stay separate widgets because a
+single widget orders its icons by running state, not by group. The original values are saved to
+`~/.local/state/tv-mode/panels.json` and written back when TV mode ends. While
+TV mode is on, the taskbar-groups installer leaves both panels alone, because
+neither panel's connector is enabled.
+
 The `my-shortcuts` launcher (question-mark icon, no keyboard binding) pops up a
 kdialog cheatsheet of every custom shortcut — keyboard bindings, taskbar groups,
 and all launchers with their descriptions. It reads the my-system repo at run
