@@ -48,6 +48,18 @@ migrate_from_playlist_player() {
     done
 }
 
+# Launchers this step no longer ships. ethan-bin copies but never prunes, so a retired
+# one would stay on PATH; remove it here. A no-op once it is gone.
+remove_retired_launchers() {
+    local old
+    # spotifixed.run.sh: the foot terminal wrapper, replaced by `start --tray` (2026-12).
+    for old in "$ETHAN_HOME/.local/bin/spotifixed.run.sh"; do
+        [ -e "$old" ] || continue
+        rm -f "$old"
+        say "spotifixed: removed retired ${old#"$ETHAN_HOME"/}"
+    done
+}
+
 deploy_spotifixed() {
     local repo="$SPOTIFIXED_REPO"
     local app="$ETHAN_HOME/.local/share/spotifixed"
@@ -94,4 +106,5 @@ deploy_spotifixed() {
         || say "   note: no ~/.config/spotifixed/secrets.env yet (only needed to fetch a NEW playlist; see $repo/secrets.env.example)"
 }
 migrate_from_playlist_player
+remove_retired_launchers
 deploy_spotifixed

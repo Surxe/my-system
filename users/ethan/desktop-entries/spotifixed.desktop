@@ -1,14 +1,14 @@
 [Desktop Entry]
-# source: spotifixed  # hand-maintained (foot flags; do not regenerate via add-shortcut)
-# foot, not Konsole: --app-id gives the window this entry's identity (Wayland app_id =
-# this file's basename), so the taskbar keeps this icon. Konsole cannot do this: it
-# parses --desktopfile but applies it only after KAboutData::setApplicationData, so its
-# windows always report org.kde.konsole and get grouped under Konsole's icon.
+# source: spotifixed  # hand-maintained (do not regenerate via add-shortcut)
+# No terminal: `start --tray` runs in the background behind a system tray icon, whose
+# menu has Quit. Started from this entry, the process runs in a systemd scope named for
+# this file, which is the identity the global shortcuts portal files its keys under.
+# StartupNotify is off because the only window it opens is the browser's.
 Type=Application
 Name=Spotifixed
-Comment=Start the player, the lyric overlay and the page; closing the window stops them
-Exec=foot --app-id=spotifixed --title="Spotifixed" /home/ethan/.local/bin/spotifixed.run.sh
+Comment=Start the player, the lyric overlay and the page, with an icon in the system tray
+Exec=/home/ethan/.local/bin/spotifixed start --tray
 Icon=/home/ethan/.local/share/spotifixed/spotifixed/server/static/icon.svg
 Terminal=false
+StartupNotify=false
 Categories=AudioVideo;Audio;Player;
-StartupWMClass=spotifixed
