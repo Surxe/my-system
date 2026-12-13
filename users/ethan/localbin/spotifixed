@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
 # spotifixed -- ethan entry point for the parts of spotifixed that need the
-# live session: the daemon (it owns mpv, so it needs Ethan's audio) and the lyric overlay
-# (it needs Ethan's Wayland display). `ctl` rides along because it is the same code.
+# live session: the daemon (it owns mpv, so it needs Ethan's audio), the lyric overlay
+# (it needs Ethan's Wayland display) and the tray icon (his session bus). `ctl` rides
+# along because it is the same code.
 #
-#   spotifixed start              everything: the daemon, the overlay, and the page
-#                                      in the browser; Ctrl-C or closing the terminal stops it
+#   spotifixed start --tray       everything, in the background: the daemon, the overlay,
+#                                      the page in the browser and a tray icon (Quit is in
+#                                      its menu); logs in ~/.local/state/spotifixed/logs
+#   spotifixed start              the same in the foreground; Ctrl-C stops it
 #   spotifixed serve              the daemon alone; then open http://127.0.0.1:8765/
 #   spotifixed overlay [--demo]   the lyric line above other windows
+#   spotifixed tray               the tray icon alone, for a running daemon
 #   spotifixed ctl toggle         also: play, pause, next, prev, stop, seek, volume
 #
 # Why these run AS ethan and do not hop to dev like most launchers here: dev cannot
@@ -27,13 +31,13 @@ APP="$HOME/.local/share/spotifixed"
 CONFIG="$HOME/.config/spotifixed/settings.conf"
 
 case "${1:-}" in
-    start | serve | overlay | ctl) ;;
+    start | serve | overlay | tray | ctl) ;;
     sync | status | pin)
         echo "spotifixed: '$1' runs on the dev side; use: spotifixed-sync $*" >&2
         exit 2
         ;;
     *)
-        sed -n '2,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
+        sed -n '2,14p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
         exit 2
         ;;
 esac
