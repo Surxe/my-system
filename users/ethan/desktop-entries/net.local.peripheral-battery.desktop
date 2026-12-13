@@ -1,0 +1,9 @@
+[Desktop Entry]
+# source: my-system  # via /add-shortcut (do not hand-edit; regenerate)
+Type=Application
+Name=Peripheral Batteries
+Comment=Show wireless mouse/keyboard battery as a KDE popup
+Exec=/home/ethan/.local/bin/peripheral-battery --notify
+Icon=battery
+Terminal=false
+Categories=Utility;
