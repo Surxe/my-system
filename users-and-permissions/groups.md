@@ -31,7 +31,7 @@ sudo loginctl terminate-user dev                            # running processes 
 
 `dev` is a member of `render` and `video` so it can open the GPU device nodes
 (`/dev/dri/renderD128`, group `render`; `/dev/dri/card0`, group `video`). This is
-required by the **WRFrontiersDB-Orchestrator** mapper stage: it launches War
+required by the **WRFrontiersDB Orchestrator** (`apps/orchestrator`) mapper stage: it launches War
 Robots Frontiers under Proton via `gamescope --backend headless`, which still
 renders on the NVIDIA GPU offscreen and therefore needs the render node. Without
 this membership the mapper had to be run as `ethan` (the only other GPU-group
@@ -78,7 +78,7 @@ compositor + Xwayland come up, the child runs). It then **segfaults on teardown*
 gamescope-on-NVIDIA teardown crash. This is harmless for the mapper: UE4SS writes
 the `.usmap` and exits the game before teardown, and the exporter keys success off
 the `.usmap` existing, not the launcher exit code
-(`WRFrontiers-Exporter/src/mapper/linux_mapper.py`). No exporter change is needed.
+(`WRFrontiersDB/apps/exporter/src/mapper/linux_mapper.py`). No exporter change is needed.
 
 > **Security tradeoff (deliberate):** `dev` is the repo-writable, AI-touched
 > account. Adding it to `render`/`video` widens its reach to the GPU. Accepted

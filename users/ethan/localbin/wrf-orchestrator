@@ -24,13 +24,13 @@
 #   wrf-orchestrator --game-version 2026-08-22
 #   wrf-orchestrator --should-parse true --should-build-site true --game-version 2026-08-22
 #
-# The dev-side half (cd + node/nvm env + exec run.py) lives in the orchestrator
-# repo at bin/run-pipeline. This wrapper stays deliberately thin: it does only
+# The dev-side half (cd + node/nvm env + exec run.py) lives in the WRFrontiersDB
+# repo at apps/orchestrator/bin/run-pipeline. This wrapper stays deliberately thin: it does only
 # the privileged ethan work — read the secrets, hop to dev — and hands off.
 set -uo pipefail
 
 SECRETS="$HOME/.config/wrf-orchestrator/secrets.env"
-REPO="/srv/dev/repos/WRFrontiersDB-Orchestrator"
+REPO="/srv/dev/repos/WRFrontiersDB/apps/orchestrator"
 ENTRY="$REPO/bin/run-pipeline"
 
 if [ ! -r "$SECRETS" ]; then
