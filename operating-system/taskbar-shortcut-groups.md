@@ -102,6 +102,13 @@ single widget orders its icons by running state, not by group. The original valu
 TV mode is on, the taskbar-groups installer leaves both panels alone, because
 neither panel's connector is enabled.
 
+TV mode also turns Bluetooth on through its helper `tv-mode-bt` (rfkill unblock and
+adapter power). It then starts a detached watcher that runs `bluetoothctl connect`
+on the couch keyboard every 5s for up to 5 minutes, and stops once the keyboard
+is connected. That covers the times the keyboard does not reconnect on its own.
+Turning TV mode off stops the watcher and leaves Bluetooth on. The log is
+`~/.local/state/tv-mode/tv-mode.log`.
+
 The `my-shortcuts` launcher (question-mark icon, no keyboard binding) pops up a
 kdialog cheatsheet of every custom shortcut — keyboard bindings, taskbar groups,
 and all launchers with their descriptions. It reads the my-system repo at run

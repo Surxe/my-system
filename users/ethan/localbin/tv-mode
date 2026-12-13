@@ -15,6 +15,11 @@
 #         falls back to enabling every other connected output with MAIN primary.
 #         Panels are restored from tv-mode-panels' saved state.
 #
+# Bluetooth (tv-mode-bt, best effort): ON turns Bluetooth on and starts a
+# detached watcher that keeps asking the couch keyboard to connect for up to
+# 5 minutes, stopping once it is connected. OFF stops that watcher and leaves
+# Bluetooth on.
+#
 # Order: switch outputs (plasmashell still running), wait for KWin to settle,
 # THEN stop plasmashell, edit the panels and start it (restarted on any exit).
 # Stopping it first and starting it right after the switch raced KWin: it came
@@ -44,6 +49,7 @@ STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/tv-mode"
 SNAPSHOT="$STATE_DIR/layout.json"
 PANEL_STATE="$STATE_DIR/panels.json"
 PANELS="$(dirname "$(readlink -f "$0")")/tv-mode-panels"
+BT="$(dirname "$(readlink -f "$0")")/tv-mode-bt"
 LOG="$STATE_DIR/tv-mode.log"   # in ethan's own space: /tmp files owned by
                                # another user are unwritable (protected_regular)
 mkdir -p "$STATE_DIR"
@@ -136,6 +142,7 @@ case "$tv_state" in
     done < <(jq -r '.outputs[] | select(.enabled) | .name' "$SNAPSHOT")
 
     "$KSCREEN" "${args[@]}" >>"$LOG" 2>&1 || die "failed to switch to the TV"
+    "$BT" on >>"$LOG" 2>&1 || notify "TV Mode: could not turn Bluetooth on"
     wait_tv enabled
     plasma_stop || die "could not stop plasmashell"
     panels on
@@ -166,6 +173,7 @@ case "$tv_state" in
     args+=("output.${primary:-$MAIN}.primary" "output.$TV.disable")
 
     "$KSCREEN" "${args[@]}" >>"$LOG" 2>&1 || die "failed to restore the desk layout"
+    "$BT" off >>"$LOG" 2>&1 || true
     wait_tv disabled
     plasma_stop || die "could not stop plasmashell"
     panels off
