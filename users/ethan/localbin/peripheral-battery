@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""Battery levels of every wireless peripheral, in one line or one KDE popup.
+
+Two sources, both sudo-free:
+  - Razer devices, via the sibling `razer-battery` script (raw HID; the kernel
+    does not expose Razer batteries on its own).
+  - Everything the kernel already exposes as a device battery: entries under
+    /sys/class/power_supply with scope=Device (e.g. Bluetooth HID keyboards that
+    report the standard Battery Service). Laptop/UPS batteries (scope=System)
+    are skipped.
+
+Bluetooth HID batteries carry no charging state: such a device reads
+"Discharging" even while plugged in to charge, so no charging marker is shown
+for it.
+
+Bound to Meta+B (see kde-global-shortcuts.conf) as `peripheral-battery --notify`.
+"""
+import argparse
+import glob
+import os
+import shutil
+import subprocess
+import sys
+
+SYSFS = "/sys/class/power_supply"
+
+# Friendly names for devices whose model string is generic, keyed by the
+# lower-case Bluetooth address (HID_UNIQ). Unlisted devices use their model name.
+ALIASES = {
+    "15:14:f0:a5:a5:3a": "Arteck Keyboard",   # reports "Bluetooth 5.1 Keyboard"
+}
+
+
+def _read(path):
+    try:
+        with open(path) as fh:
+            return fh.read().strip()
+    except OSError:
+        return None
+
+
+def sysfs_devices():
+    """Yield (label, percent:int, charging:bool|None) per device-scope battery."""
+    for node in sorted(glob.glob(os.path.join(SYSFS, "*"))):
+        if _read(os.path.join(node, "scope")) != "Device":
+            continue
+        cap = _read(os.path.join(node, "capacity"))
+        if cap is None or not cap.isdigit():
+            continue
+        uevent = _read(os.path.join(node, "device", "uevent")) or ""
+        uniq = dict(l.split("=", 1) for l in uevent.splitlines() if "=" in l).get("HID_UNIQ", "")
+        label = ALIASES.get(uniq.lower()) or _read(os.path.join(node, "model_name")) \
+            or os.path.basename(node)
+        status = _read(os.path.join(node, "status"))
+        # HID batteries only ever say Discharging; trust Charging/Full when seen.
+        charging = True if status in ("Charging", "Full") else None
+        yield label, int(cap), charging
+
+
+def razer_devices():
+    """Yield (label, percent, charging) parsed from razer-battery's default
+    output: "<name>: <pct>%[ (charging)]"."""
+    here = os.path.dirname(os.path.realpath(__file__))
+    exe = os.path.join(here, "razer-battery")
+    if not os.access(exe, os.X_OK):
+        exe = shutil.which("razer-battery")
+    if not exe:
+        return
+    try:
+        out = subprocess.run([exe], capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        return
+    line = out.stdout.strip()
+    if out.returncode != 0 or ": " not in line:
+        return
+    name, rest = line.rsplit(": ", 1)
+    pct = rest.split("%", 1)[0]
+    if pct.isdigit():
+        yield name, int(pct), "(charging)" in rest
+
+
+def fmt(label, pct, charging):
+    return f"{label}: {pct}%" + (" (charging)" if charging else "")
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Wireless peripheral battery levels.")
+    ap.add_argument("-n", "--notify", action="store_true",
+                    help="also show a KDE passive popup (needs kdialog)")
+    args = ap.parse_args()
+
+    lines = [fmt(*d) for d in (*razer_devices(), *sysfs_devices())]
+    if not lines:
+        lines = ["No wireless peripheral reported a battery level"]
+    text = "\n".join(lines)
+    print(text)
+    if args.notify:
+        subprocess.run(["kdialog", "--title", "Peripheral Batteries",
+                        "--passivepopup", text, "5"])
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
