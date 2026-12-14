@@ -68,15 +68,34 @@ plasma_start() {
 }
 trap plasma_start EXIT
 
-# wait_tv <enabled|disabled>: poll the TV's DRM state until the switch has
-# landed (max ~5s), then give KWin a moment to finish announcing outputs.
-wait_tv() {
+# plasma_settle: plasmashell can still come up mid-switch (black, empty panel
+# on the TV at 3x scale) even after wait_tv. Once it is up, restart it once more
+# so it lays the panels out on the final, settled outputs. Its quit-time config
+# save is harmless here: the panel edit is already loaded.
+plasma_settle() {
   local _
   for _ in $(seq 50); do
-    [ "$(drm_state "$TV")" = "$1" ] && break
+    systemctl --user is-active --quiet plasma-plasmashell.service && break
     sleep 0.1
   done
-  sleep 1
+  sleep 3
+  systemctl --user restart plasma-plasmashell.service >>"$LOG" 2>&1 || true
+}
+
+# wait_tv <enabled|disabled>: poll until the switch has landed both in DRM and
+# in KWin's own view of the TV (kscreen-doctor), max ~10s, then give KWin time
+# to finish announcing outputs and scale before plasmashell starts.
+wait_tv() {
+  local _ want=false
+  [ "$1" = enabled ] && want=true
+  for _ in $(seq 100); do
+    if [ "$(drm_state "$TV")" = "$1" ] && [ "$("$KSCREEN" -j 2>/dev/null \
+         | jq -r --arg tv "$TV" '.outputs[] | select(.name == $tv) | .enabled')" = "$want" ]; then
+      break
+    fi
+    sleep 0.1
+  done
+  sleep 2
 }
 
 panel_err=""
@@ -147,6 +166,7 @@ case "$tv_state" in
     plasma_stop || die "could not stop plasmashell"
     panels on
     plasma_start
+    plasma_settle
     [ -z "$panel_err" ] || notify "TV Mode: $panel_err"
     notify "TV Mode ON: TV only, scale ${TV_SCALE}x"
     ;;
