@@ -2,7 +2,7 @@
 set -euo pipefail
 source "$(cd "$(dirname "$(readlink -f "$0")")" && pwd)/common.sh"
 
-# --- root-tier: host scripts, sudoers/udev/sddm drop-ins (need root) ---
+# --- root-tier: host scripts, sudoers/udev/sddm/keyd drop-ins (need root) ---
 deploy_root_tier() {
     local f base rel tmp
     for f in "$REPO_ROOT"/system/usr-local-sbin/*; do
@@ -65,6 +65,34 @@ deploy_root_tier() {
             sudo install -o root -g root -m 0644 -D "$f" "/etc/sddm.conf.d/$base"
             say "root-tier: installed /etc/sddm.conf.d/$base (applies at next login screen)"
         done
+    fi
+
+    # keyd key remaps. Compared to the live copy first, like the SDDM drop-ins.
+    # Always ends with a running, enabled keyd; restarts it only on a change.
+    # Without the package the config is still installed, for keyd to pick up later.
+    local keyd_changed=0
+    if [ -d "$REPO_ROOT"/system/etc-keyd ]; then
+        for f in "$REPO_ROOT"/system/etc-keyd/*.conf; do
+            [ -e "$f" ] || continue
+            base="$(basename "$f")"; rel="system/etc-keyd/$base"
+            if cmp -s "$f" "/etc/keyd/$base" 2>/dev/null; then
+                say "root-tier: /etc/keyd/$base already current"
+                continue
+            fi
+            review_gate "$rel" || { say "   skipped $base"; continue; }
+            sudo install -o root -g root -m 0644 -D "$f" "/etc/keyd/$base"
+            say "root-tier: installed /etc/keyd/$base"
+            keyd_changed=1
+        done
+        if ! command -v keyd.rvaiya >/dev/null; then
+            warn "keyd is not installed - CapsLock nav layer inactive (sudo apt install keyd)"
+        else
+            sudo systemctl enable --now --quiet keyd
+            if [ "$keyd_changed" = 1 ]; then
+                sudo systemctl restart keyd
+                say "root-tier: restarted keyd"
+            fi
+        fi
     fi
 
     # world-readable host data (the shared protect-core ruleset consumed by
