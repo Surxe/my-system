@@ -22,7 +22,7 @@ and the two-identity git split in [git-workflow.md](git-workflow.md).
 | Command | Purpose |
 | --- | --- |
 | `devsh` | Open a shell as the `dev` user, cd'd to `$PWD` (fallback `/srv/dev`). |
-| `devperms [dir]` | Fix shared perms on a repo via `sudo /usr/local/sbin/devperms` (defaults to `$PWD`). |
+| `devperms [dir]` | Fix shared perms on a repo or a `/srv/dev/projects` project via `sudo /usr/local/sbin/devperms` (defaults to `$PWD`). |
 | `devsafe_ethan [dir]` | Idempotently add `dir` to git `safe.directory` for **ethan** (`~/.gitconfig`). |
 | `devsafe_dev [dir]` | Same, but for **dev** — runs git as `sudo -u dev -H` so it writes `/home/dev/.gitconfig`. |
 | `devrepo new <repo> [--private\|--public]` | Create the GitHub remote via `devscaffold` (as ethan, **default public**), then local `git init -b main` + `remote add origin` + empty initial commit + `push -u origin main` (seeds & connects `main` on both sides), perms + both safe-dirs + `devrepo accept` + `devsh`. |

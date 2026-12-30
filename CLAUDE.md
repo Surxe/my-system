@@ -10,6 +10,7 @@ Operate primarily inside:
 
 ```
 /srv/dev/repos
+/srv/dev/projects
 /srv/dev/scratch
 ```
 

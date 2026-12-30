@@ -3,7 +3,7 @@
 The canonical operating rules for AI assistants are in [../CLAUDE.md](../CLAUDE.md)
 (auto-loaded in this repo). Summary:
 
-- Operate primarily inside `/srv/dev/repos` and `/srv/dev/scratch`.
+- Operate primarily inside `/srv/dev/repos`, `/srv/dev/projects` and `/srv/dev/scratch`.
 - Avoid unrestricted system modification. **Explain the impact first** before
   changing system config, permissions, or installing unusual packages.
 - **Never** access SSH private keys, passwords, API tokens, backup credentials,
