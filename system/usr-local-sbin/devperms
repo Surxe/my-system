@@ -1,13 +1,14 @@
 #!/bin/bash
 # Apply shared ethan:developers perms to a repo under /srv/dev/repos
+# or a non-repo project under /srv/dev/projects
 set -euo pipefail
 
 dir="${1:-}"
 real="$(readlink -f -- "$dir" 2>/dev/null || true)"
 
 case "$real" in
-    /srv/dev/repos/*) ;;
-    *) echo "refusing: '$dir' is not under /srv/dev/repos" >&2; exit 1 ;;
+    /srv/dev/repos/*|/srv/dev/projects/*) ;;
+    *) echo "refusing: '$dir' is not under /srv/dev/repos or /srv/dev/projects" >&2; exit 1 ;;
 esac
 [ -d "$real" ] || { echo "not a directory: $real" >&2; exit 1; }
 

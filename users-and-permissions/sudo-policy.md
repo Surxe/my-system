@@ -81,8 +81,8 @@ home.
 ## ethan -> root (devperms)
 
 `devperms` ([`users/ethan/.bashrc.d/20-devperms.sh`](../users/ethan/.bashrc.d/20-devperms.sh))
-re-applies the shared `ethan:developers` + setgid permissions to a repo. The root-side
-program refuses any path outside `/srv/dev/repos`:
+re-applies the shared `ethan:developers` + setgid permissions to a repo or project. The root-side
+program refuses any path outside `/srv/dev/repos` and `/srv/dev/projects`:
 
 ```
 ethan ALL=(root) NOPASSWD: /usr/local/sbin/devperms
