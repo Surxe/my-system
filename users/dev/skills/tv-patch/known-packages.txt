@@ -2,6 +2,7 @@ android
 android.auto_generated_rro_product__
 android.auto_generated_rro_vendor__
 android.autoinstalls.config.google.gtvpai
+app.smarttube.fdroid
 com.amazon.amazonvideo.livingroom
 com.android.adservices.api
 com.android.backupconfirm

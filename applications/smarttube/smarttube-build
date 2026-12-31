@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+#
+# smarttube-build -- build SmartTube's unsigned release APKs in a rootless container.
+#
+#   smarttube-build image            build the tool image (once, or after editing Containerfile)
+#   smarttube-build key              create the signing key (once; refuses to replace one)
+#   smarttube-build sign             sign the last built TV APK
+#   smarttube-build install          sign it and install it on the TV
+#   smarttube-build [gradle args]    build; default task: assembleStfdroidRelease
+#
+# TV address: $TV_ADDR (ip:port), else the one device already connected to adb.
+#
+# The build sees the SmartTube clone, a Gradle cache volume and the internet, and
+# nothing else of dev's. Git metadata is read-only, so a build script cannot plant
+# a hook that would later run on the host.
+set -euo pipefail
+
+here="$(dirname "$(readlink -f "$0")")"
+SRC="${SMARTTUBE_SRC:-/srv/dev/repos/SmartTube}"
+IMAGE=localhost/smarttube-build
+CACHE=smarttube-gradle
+KEYS="$HOME/.config/smarttube"
+APKS="$SRC/smarttubetv/build/outputs/apk/stfdroid/release"
+SIGNED="${XDG_CACHE_HOME:-$HOME/.cache}/smarttube"
+MODEL="Smart TV Pro"
+
+die() { echo "smarttube-build: $*" >&2; exit 2; }
+[ "$(id -un)" = dev ] || die "run as dev"
+
+if [ "${1:-}" = image ]; then
+  # The Containerfile copies nothing in, so it needs no build context.
+  exec podman build -t "$IMAGE" - < "$here/Containerfile"
+fi
+
+podman image exists "$IMAGE" || die "no image yet; run: smarttube-build image"
+
+# Offline, separate from the build: build scripts never see the key.
+offline() {
+  podman run --rm --read-only --tmpfs /tmp:rw --network=none \
+    --cap-drop=all --security-opt=no-new-privileges "$@"
+}
+
+make_key() {
+  [ ! -e "$KEYS/release.jks" ] || die "$KEYS/release.jks already exists"
+  install -d -m 700 "$KEYS"
+  (umask 077; openssl rand -hex 24 > "$KEYS/password")
+  offline -v "$KEYS:/keys" "$IMAGE" keytool -genkeypair -keystore /keys/release.jks \
+    -storetype PKCS12 -storepass:file /keys/password -alias smarttube \
+    -keyalg RSA -keysize 4096 -validity 18250 -dname CN=smarttube-self-built
+  chmod 600 "$KEYS/release.jks"
+  echo "Created $KEYS/release.jks and $KEYS/password. Back up both."
+}
+
+sign() {
+  [ -f "$KEYS/release.jks" ] || die "no signing key; run: smarttube-build key"
+  local apk
+  apk="$(find "$APKS" -name '*_armeabi-v7a.apk' 2>/dev/null)"
+  [ -n "$apk" ] && [ "$(wc -l <<<"$apk")" = 1 ] || die "need exactly one armeabi-v7a APK in $APKS; build first"
+  install -d -m 700 "$SIGNED"
+  offline -v "$KEYS:/keys:ro" -v "$apk:/in.apk:ro" -v "$SIGNED:/out" "$IMAGE" sh -ec '
+    apksigner sign --ks /keys/release.jks --ks-pass file:/keys/password \
+      --v4-signing-enabled false --out /out/smarttube.apk /in.apk
+    apksigner verify --print-certs /out/smarttube.apk | grep SHA-256'
+  echo "Signed: $SIGNED/smarttube.apk"
+}
+
+install_tv() {
+  local tv="${TV_ADDR:-}" model
+  if [ -n "$tv" ]; then timeout 15 adb connect "$tv" >/dev/null || true
+  else
+    tv="$(adb devices | awk '$2 == "device" { print $1 }')"
+    [ "$(wc -w <<<"$tv")" = 1 ] || die "need exactly one connected device; set TV_ADDR=ip:port"
+  fi
+  model="$(timeout 20 adb -s "$tv" shell getprop ro.product.model </dev/null | tr -d '\r')" || die "cannot reach the TV"
+  [ "$model" = "$MODEL" ] || die "device is '$model', expected '$MODEL'"
+  sign
+  adb -s "$tv" install -r "$SIGNED/smarttube.apk"
+}
+
+case "${1:-}" in
+  key) make_key; exit ;;
+  sign) sign; exit ;;
+  install) install_tv; exit ;;
+esac
+
+mounts=(-v "$SRC:/src" -v "$CACHE:/gradle")
+for g in .git MediaServiceCore/.git SharedModules/.git MediaServiceCore/SharedModules/.git; do
+  [ -e "$SRC/$g" ] || die "$g missing; run: git submodule update --init --recursive"
+  mounts+=(-v "$SRC/$g:/src/$g:ro")
+done
+
+[ $# -gt 0 ] || set -- assembleStfdroidRelease
+podman run --rm --read-only --tmpfs /tmp:rw,exec,size=4g --tmpfs /root:rw \
+  --cap-drop=all --security-opt=no-new-privileges \
+  "${mounts[@]}" "$IMAGE" \
+  gradle --no-daemon --parallel --console=plain -Pandroid.builder.sdkDownload=false "$@"
+
+echo "Source changes after the build (expect none):"
+git -C "$SRC" status --short
+find "$SRC/smarttubetv/build/outputs/apk" -name '*armeabi-v7a*.apk' -printf 'APK: %p\n'
