@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+#
+# tv-patch -- keep the TV matching tv-patch.conf over ADB.
+#
+#   tv-patch check                 report drift and new packages; changes nothing
+#   tv-patch health                Wi-Fi/DNS, Home and HDMI inputs still work
+#   tv-patch apply   <item>|all    apply one item (package or setting key), or each in turn
+#   tv-patch restore <item>|all    undo it
+#   tv-patch accept                record the TV's current packages as reviewed
+#
+# "all" goes one item at a time and stops at the first failed health check.
+# TV address: $TV_ADDR (ip:port), else the one TV already connected to adb.
+# check exits 1 on drift, 2 on error.
+set -euo pipefail
+
+here="$(dirname "$(readlink -f "$0")")"
+CONF="$here/tv-patch.conf"
+KNOWN="$here/known-packages.txt"
+MODEL="Smart TV Pro"
+
+die() { echo "tv-patch: $*" >&2; exit 2; }
+conf() { awk -v k="$1" '$1 == k { $1 = ""; sub(/^ /, ""); print }' "$CONF"; }
+tv() { timeout 20 adb -s "$TV" shell "$@" </dev/null | tr -d '\r'; }
+
+connect() {
+  TV="${TV_ADDR:-}"
+  if [ -n "$TV" ]; then
+    timeout 15 adb connect "$TV" >/dev/null || true
+  else
+    TV="$(adb devices | awk '$2 == "device" { print $1 }')"
+    [ "$(wc -w <<<"$TV")" = 1 ] || die "need exactly one connected device; set TV_ADDR=ip:port"
+  fi
+  local model; model="$(tv getprop ro.product.model)" || die "cannot reach $TV"
+  [ "$model" = "$MODEL" ] || die "$TV is '$model', expected '$MODEL'"
+}
+
+packages() { tv pm list packages "$@" | sed 's/^package://' | sort; }
+
+health() {
+  local bad=0 id out
+  # One adb call; the marker proves the output is complete.
+  out="$(tv 'ping -c 1 -W 4 www.google.com >/dev/null 2>&1 && echo NET_OK
+    cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME
+    dumpsys tv_input; echo HEALTH_END')" || true
+  grep -q '^HEALTH_END' <<<"$out" || { echo "  FAIL  no complete answer from the TV"; return 1; }
+  if grep -q '^NET_OK' <<<"$out"; then echo "  ok    network and DNS"
+  else echo "  FAIL  network or DNS"; bad=1; fi
+  if grep -q '^com.google.android.apps.tv.launcherx/' <<<"$out"; then echo "  ok    Home"
+  else echo "  FAIL  Home"; bad=1; fi
+  local missing=0
+  for id in $(conf hdmi); do
+    grep -q "PassThroughService/$id\b" <<<"$out" || { echo "  FAIL  HDMI input $id missing"; missing=1; }
+  done
+  [ "$missing" = 1 ] && bad=1 || echo "  ok    HDMI inputs"
+  return "$bad"
+}
+
+check() {
+  local drift=0 all off p ns key want orig got new
+  all="$(packages)"; off="$(packages -d)"
+  [ -n "$all" ] || die "the TV returned no packages"
+  echo "firmware: $(tv getprop ro.software.version_id)"
+  while read -r p; do
+    if ! grep -qxF "$p" <<<"$all"; then echo "  absent   $p"
+    elif grep -qxF "$p" <<<"$off"; then echo "  ok       $p"
+    else echo "  DRIFT    $p is enabled"; drift=1; fi
+  done < <(conf disable)
+  while read -r ns key want orig; do
+    got="$(tv settings get "$ns" "$key")"
+    if [ "$got" = "$want" ]; then echo "  ok       $key=$got"
+    else echo "  DRIFT    $key=$got, want $want"; drift=1; fi
+  done < <(conf setting)
+  new="$(comm -13 <(sort "$KNOWN") <(printf '%s\n' "$all"))"
+  [ -z "$new" ] || { echo "new packages to review:"; sed 's/^/  NEW      /' <<<"$new"; drift=1; }
+  return "$drift"
+}
+
+put() {  # put <namespace> <key> <value|null>
+  if [ "$3" = null ]; then tv settings delete "$1" "$2" >/dev/null
+  else tv settings put "$1" "$2" "$3"; fi
+  [ "$(tv settings get "$1" "$2")" = "$3" ] || die "$2 did not change to $3"
+}
+
+item() {  # item <apply|restore> <name>
+  local mode="$1" name="$2" ns key want orig
+  if conf disable | grep -qxF "$name"; then
+    packages | grep -qxF "$name" || { echo "$name: not installed, skipped"; return 0; }
+    if [ "$mode" = apply ]; then
+      tv pm disable-user --user 0 "$name" >/dev/null
+      packages -d | grep -qxF "$name" || die "$name did not disable"
+    else
+      tv pm enable "$name" >/dev/null
+      packages -e | grep -qxF "$name" || die "$name did not enable"
+    fi
+  else
+    read -r ns key want orig < <(conf setting | awk -v k="$name" '$2 == k') || die "$name is not in tv-patch.conf"
+    [ "$mode" = apply ] && put "$ns" "$key" "$want" || put "$ns" "$key" "$orig"
+  fi
+  echo "$mode: $name"
+}
+
+run() {  # run <apply|restore> <name|all>
+  local names n
+  if [ "$2" = all ]; then
+    names="$(conf disable; conf setting | awk '{ print $2 }')"
+    [ "$1" = apply ] || names="$(tac <<<"$names")"
+  else names="$2"; fi
+  for n in $names; do
+    item "$1" "$n"
+    sleep 3
+    health || die "health check failed after '$1 $n'; stopped there"
+  done
+}
+
+cmd="${1:-}"
+case "$cmd" in
+  check|health|accept) [ $# = 1 ] || die "$cmd takes no arguments" ;;
+  apply|restore) [ $# = 2 ] || die "usage: tv-patch $cmd <item>|all" ;;
+  *) sed -n '3,14s/^# \{0,1\}//p' "$0"; exit 2 ;;
+esac
+connect
+case "$cmd" in
+  check) check ;;
+  health) health ;;
+  accept) p="$(packages)"; [ -n "$p" ] || die "the TV returned no packages"; printf '%s\n' "$p" >"$KNOWN" ;;
+  *) run "$cmd" "$2" ;;
+esac
