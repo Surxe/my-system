@@ -14,9 +14,9 @@ README has the details. App id `app.smarttube.fdroid`.
     ./smarttube-build && TV_ADDR=<ip>:5555 ./smarttube-build install
 
 Settings on the TV are kept. The build is containerized: never run `./gradlew`
-on the host. `git pull` does not bring new releases: merge `upstream/master` on a
-branch, and merge that PR with a merge commit, never a squash (steps in the README,
-"The fork"). Don't edit the submodules: they are not forked.
+on the host. `git pull` does not bring new releases: run `./smarttube-sync`
+there, review, build, and open a PR (squash is fine). Never merge upstream by hand.
+Don't edit the submodules: they are not forked.
 
 **Signing key:** `~dev/.config/smarttube/` (`release.jks` + `password`). Backup copy:
 `my-system/personal/smarttube/` (gitignored, on the other physical drive; uploaded

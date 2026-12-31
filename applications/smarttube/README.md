@@ -8,6 +8,7 @@ on the TV; the PC only builds and installs it.
 | --- | --- |
 | `Containerfile` | JDK 17, Gradle 7.5 and Android SDK 34, pinned by checksum |
 | `smarttube-build` | Builds in a rootless Podman container, signs, and installs on the TV |
+| `smarttube-sync` | Merges new upstream commits into the fork on a branch |
 
 ```bash
 ./smarttube-build image     # once, or after editing Containerfile
@@ -37,17 +38,16 @@ The clone is Ethan's fork: `origin` is `Surxe/SmartTube`, `upstream` is
 `yuliskov/SmartTube`. `git pull` only gets our own changes. To get new releases:
 
 ```bash
-git switch master && git pull && git fetch upstream
-git switch -c sync-upstream && git merge upstream/master
-git submodule update --init --recursive
+./smarttube-sync        # prepares a branch with the new upstream commits
 ```
 
-Review, build, try it on the TV, then open a PR.
+Review, build, try it on the TV, then open a PR and squash it like any other.
 
-- **Merge a sync PR with a merge commit, not a squash.** A squash drops the link
-  to upstream, so the next sync repeats the same conflicts. The fork allows only
-  squash merges: turn on "Allow merge commits" in its settings first. Feature PRs
-  can still be squashed.
+- **Always sync with the script.** A squash drops the link to upstream, so the
+  script remembers the last synced commit in the tag `upstream-synced`. The next
+  run moves the tag once the PR is merged. Keep the branch name it chooses.
+- **Don't use GitHub's "Sync fork" button,** and ignore "commits behind": it does
+  not see squashed syncs.
 - **PRs go to the fork.** `gh repo set-default --view` must say `Surxe/SmartTube`,
   otherwise `gh pr create` can target the original public project.
 - **Submodules are not forked.** They still point at yuliskov's repos, so a change

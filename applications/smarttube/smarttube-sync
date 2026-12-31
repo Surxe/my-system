@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+#
+# smarttube-sync -- bring new upstream SmartTube commits into the fork.
+#
+#   smarttube-sync          finish the last sync, then prepare a branch with what is new
+#   smarttube-sync finish   only record that the last sync PR was merged
+#
+# Sync PRs are squashed, which drops the link to upstream. The tag upstream-synced
+# (kept on origin) remembers the last upstream commit we have, and each sync starts
+# by telling git so. Otherwise old conflicts would come back every time.
+# The commit is part of the branch name: do not rename the branch.
+# Never pushes a branch or opens a PR.
+set -euo pipefail
+
+SRC="${SMARTTUBE_SRC:-/srv/dev/repos/SmartTube}"
+FORK=Surxe/SmartTube
+TAG=upstream-synced
+PREFIX=sync-upstream-
+
+die() { echo "smarttube-sync: $*" >&2; exit 1; }
+[ $# -eq 0 ] || { [ $# -eq 1 ] && [ "$1" = finish ]; } || die "usage: smarttube-sync [finish]"
+cd "$SRC"
+[ -z "$(git status --porcelain)" ] || die "$SRC has uncommitted changes"
+
+git fetch -q origin
+git fetch -q --no-tags upstream
+if [ -n "$(git ls-remote origin "refs/tags/$TAG")" ]; then
+  git fetch -q --force origin "refs/tags/$TAG:refs/tags/$TAG"
+fi
+synced="$(git rev-parse -q --verify "refs/tags/$TAG^{commit}" || true)"
+
+# Record the newest merged sync PR
+branch="$(gh pr list --repo "$FORK" --state merged --limit 200 --json headRefName,mergedAt \
+  --jq "[.[] | select(.headRefName | startswith(\"$PREFIX\"))] | max_by(.mergedAt) | .headRefName // empty")"
+if [ -n "$branch" ]; then
+  merged="$(git rev-parse -q --verify "${branch#"$PREFIX"}^{commit}")" || die "unknown upstream commit in $branch"
+  if [ "$merged" != "$synced" ]; then
+    git tag -f "$TAG" "$merged" >/dev/null
+    git push -q --force origin "refs/tags/$TAG"
+    synced="$merged"
+    echo "Recorded: synced up to $(git log -1 --format='%h %cs' "$synced")"
+  fi
+fi
+[ "${1:-}" != finish ] || exit 0
+
+open="$(gh pr list --repo "$FORK" --state open --json headRefName \
+  --jq ".[].headRefName | select(startswith(\"$PREFIX\"))")"
+[ -z "$open" ] || die "a sync PR is still open: $open"
+
+target="$(git rev-parse upstream/master)"
+if [ "$target" = "$synced" ] || git merge-base --is-ancestor "$target" origin/master; then
+  echo "Already up to date with upstream."
+  exit 0
+fi
+if [ -n "$synced" ] && ! git merge-base --is-ancestor "$synced" "$target"; then
+  die "upstream rewrote its history: $TAG is not part of upstream/master. Sync by hand."
+fi
+
+new="$PREFIX${target:0:12}"
+git show-ref -q --verify "refs/heads/$new" && die "branch $new already exists: finish or delete it"
+git switch -q --no-track -c "$new" origin/master
+if [ -n "$synced" ] && ! git merge-base --is-ancestor "$synced" HEAD; then
+  git merge -q -s ours -m "Already have upstream up to ${synced:0:12}" "$synced"
+fi
+
+echo "New upstream commits: $(git rev-list --count "HEAD..$target")"
+if ! git merge -q -m "Sync upstream ${target:0:12}" "$target"; then
+  echo "Conflicts: fix them, 'git add' and 'git commit', then" \
+    "'git submodule update --init --recursive'. To give up: 'git merge --abort'." >&2
+  exit 1
+fi
+git submodule update -q --init --recursive
+echo "Ready on $new. Review, build, try it on the TV, then open a PR and squash it."
