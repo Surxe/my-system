@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+"""tv-mode-input -- switch the TV to this PC's HDMI input (helper of tv-mode).
+
+  tv-mode-input [--connector HDMI-A-2]
+
+Wakes the TV if it is in standby, then opens its HDMI input over ADB. Nothing is
+hard-coded about the network or the port:
+
+  - address: the last one that worked, else found by mDNS (the TV's AirPlay
+    record carries its model). The port is adb's usual 5555.
+  - input: the TV puts its HDMI port number in the EDID it sends the PC (CEC
+    physical address 1.0.0.0 = HDMI 1); the TV's own input list maps that port to
+    its hardware id.
+
+Needs USB debugging on the TV and this user's adb key approved there: the first
+run shows "Allow debugging?" on the TV and waits for it. It uses its own adb
+server (ADB_PORT) so it never depends on another user's server or key.
+
+Authored in users/ethan/localbin/ and copied to ~/.local/bin by install.sh.
+"""
+import argparse
+import glob
+import os
+import re
+import socket
+import struct
+import subprocess
+import sys
+import time
+
+TV_MODEL = b"model=55QM7L"        # in the mDNS record
+TV_PRODUCT = "Smart TV Pro"       # ro.product.model
+ADB_PORT = "5038"
+APPROVE_SECS = 45
+STATE_DIR = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "tv-mode")
+CACHE = os.path.join(STATE_DIR, "tv-address")
+
+
+def die(msg):
+    sys.exit("tv-mode-input: %s" % msg)
+
+
+def adb(*args, timeout=8):
+    try:
+        p = subprocess.run(["adb", "-P", ADB_PORT, *args], stdin=subprocess.DEVNULL,
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                           timeout=timeout, text=True, errors="replace")
+        return p.stdout.strip()
+    except FileNotFoundError:
+        die("adb not found (apt install adb)")
+    except subprocess.TimeoutExpired:
+        return ""
+
+
+def hdmi_port(connector):
+    """HDMI port on the TV, from the CEC physical address in its EDID."""
+    for path in glob.glob("/sys/class/drm/card*-%s/edid" % connector):
+        with open(path, "rb") as f:
+            edid = f.read()
+        i = edid.find(b"\x03\x0c\x00", 128)      # HDMI vendor block
+        if i > 0 and len(edid) > i + 4 and edid[i + 3] >> 4:
+            return edid[i + 3] >> 4
+    die("no HDMI port number in the EDID of %s" % connector)
+
+
+def discover(secs=3):
+    """IPv4 address of the TV, by mDNS."""
+    name = b"".join(bytes([len(p)]) + p for p in (b"_airplay", b"_tcp", b"local")) + b"\0"
+    query = struct.pack(">6H", 0, 0, 1, 0, 0, 0) + name + struct.pack(">2H", 12, 0x8001)
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.settimeout(0.5)
+        end = time.monotonic() + secs
+        while time.monotonic() < end:
+            s.sendto(query, ("224.0.0.251", 5353))
+            try:
+                while time.monotonic() < end:
+                    data, (ip, _) = s.recvfrom(9000)
+                    if TV_MODEL in data:
+                        return ip
+            except socket.timeout:
+                pass
+    return None
+
+
+def connect(ip):
+    """adb serial once the TV is reachable and approved, else None."""
+    serial = ip + ":5555"
+    adb("connect", serial, timeout=5)
+    end, told = time.monotonic() + APPROVE_SECS, False
+    while time.monotonic() < end:
+        state = next((l.split()[1] for l in adb("devices").splitlines() if l.startswith(serial)), "")
+        if state == "device":
+            return serial if adb("-s", serial, "shell", "getprop ro.product.model") == TV_PRODUCT else None
+        if state != "unauthorized":
+            return None
+        if not told:
+            print("waiting for 'Allow debugging?' to be accepted on the TV", flush=True)
+            told = True
+        time.sleep(1)
+    die("not approved on the TV: accept 'Allow debugging?' there (tick 'always allow') and retry")
+
+
+def find_tv():
+    cached = ""
+    if os.path.exists(CACHE):
+        with open(CACHE) as f:
+            cached = f.read().strip()
+    serial = connect(cached) if cached else None
+    if not serial:
+        ip = discover()
+        if not ip:
+            die("TV not found on the network")
+        serial = connect(ip)
+        if not serial:
+            die("TV found, but it refuses adb: is USB debugging on?")
+        os.makedirs(STATE_DIR, exist_ok=True)
+        with open(CACHE, "w") as f:
+            f.write(ip + "\n")
+    return serial
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Switch the TV to this PC's HDMI input.")
+    ap.add_argument("--connector", default="HDMI-A-2")
+    port = hdmi_port(ap.parse_args().connector)
+    serial = find_tv()
+
+    def shell(cmd):
+        return adb("-s", serial, "shell", cmd)
+
+    inputs = shell("input keyevent KEYCODE_WAKEUP; dumpsys tv_input")
+    m = re.search(r"TvInputHardwareInfo \{id=(\d+),[^}]*hdmi_port=%d\b" % port, inputs)
+    if not m:
+        die("the TV does not list HDMI %d" % port)
+    hw = "HW" + m.group(1)
+    out = shell("am start -a android.intent.action.VIEW -d content://android.media.tv/passthrough/"
+                "com.tcl.tvinput%2F.TvPassThroughService%2F" + hw)
+    if "Error" in out or "Starting" not in out:
+        die("the TV refused the switch: %s" % out)
+    for _ in range(10):
+        now = shell("dumpsys activity activities | grep topResumedActivity=; dumpsys tv_input | grep inputId:")
+        if "com.tcl.tv/" in now and re.search(r"inputId: \S*PassThroughService/%s\b" % hw, now):
+            print("TV is on HDMI %d (%s)" % (port, hw))
+            return
+        time.sleep(0.5)
+    die("the switch to HDMI %d did not show up on the TV" % port)
+
+
+if __name__ == "__main__":
+    main()

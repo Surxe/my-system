@@ -109,6 +109,13 @@ is connected. That covers the times the keyboard does not reconnect on its own.
 Turning TV mode off stops the watcher and leaves Bluetooth on. The log is
 `~/.local/state/tv-mode/tv-mode.log`.
 
+TV mode also wakes the TV and switches it to this PC's HDMI input through its
+helper `tv-mode-input`, over ADB and in the background. It finds the TV by mDNS and
+reads the HDMI port from the TV's EDID. It needs USB debugging on the TV and
+ethan's own adb key approved there: the first run shows "Allow debugging?" on the
+TV. If it fails, a notification says why and the rest of TV mode carries on.
+Turning TV mode off leaves the TV's input alone.
+
 The `my-shortcuts` launcher (question-mark icon, no keyboard binding) pops up a
 kdialog cheatsheet of every custom shortcut — keyboard bindings, taskbar groups,
 and all launchers with their descriptions. It reads the my-system repo at run
