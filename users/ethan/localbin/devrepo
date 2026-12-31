@@ -26,9 +26,11 @@ modes:
              README commit, clone it, then perms + safe-dirs + accept + devsh.
   clone  <profile>/<reponame>
              Clone an existing GitHub repo (HTTPS) into /srv/dev/repos/<reponame>.
+             Checks out submodules.
              Accepts the Surxe-dev invite only when <profile> is Surxe.
   fork   <profile>/<reponame> [<newname>]
-             Fork into Surxe (as <newname> if given), clone it, add `upstream`.
+             Fork into Surxe (as <newname> if given), clone it with its
+             submodules, add `upstream`, and make the fork gh's default PR target.
   accept [<reponame>]
              As dev: accept all pending Surxe-dev collaborator invitations. With
              <reponame>, wait (up to 20s) until that repo's invite shows up.
@@ -84,6 +86,23 @@ accept() {
     ' devrepo-accept "${1:-}"
 }
 
+# --- check out submodules, nested ones too (no-op for a repo without any) ---
+# Runs before devperms/devsafe so both cover the submodule worktrees. Only warns on
+# failure: one dead submodule URL should not leave the clone without its perms.
+init_submodules() {
+    git -C "$1" submodule update --init --recursive \
+        || echo "warning: submodules incomplete -- run: git -C $1 submodule update --init --recursive" >&2
+}
+
+# --- make gh (runs AS dev) target the fork, not its parent ---
+# With an `upstream` remote, `gh pr create` can otherwise open the PR against the
+# parent, i.e. someone else's public repo. Stored in the clone's .git/config.
+pin_gh_default() {
+    # shellcheck disable=SC2016
+    sudo -u dev -H bash -c 'cd "$1" && gh repo set-default "$2"' devrepo-gh-default "$1" "$2" \
+        || echo "warning: gh may open PRs against the PARENT repo -- as dev, in $1, run: gh repo set-default $2" >&2
+}
+
 mode="${1:-}"
 shift 2>/dev/null || true
 
@@ -126,6 +145,7 @@ case "$mode" in
         if [ -z "$slug" ] || [ "$slug" = "$reponame" ]; then die_usage; fi
         [ -e "$dest" ] && { echo "already exists: $dest" >&2; exit 1; }
         git clone "$url" "$dest" || exit 1
+        init_submodules "$dest"
         ;;
     fork)
         # Like `new` (Surxe-owned remote, Surxe-dev collaborator, merge policy,
@@ -139,6 +159,7 @@ case "$mode" in
         url="$(sudo -u ethan -H /usr/local/sbin/devscaffold --fork "$slug" "$reponame")" || exit 1
         git clone "$url" "$dest"                                            || exit 1
         git -C "$dest" remote add upstream "https://github.com/${slug}.git" || exit 1
+        init_submodules "$dest"
         upstream="$slug"
         ;;
     accept)
@@ -159,6 +180,10 @@ devsafe_dev "$dest"   || exit 1
 if [ "$owner" = "Surxe" ]; then
     accept "$reponame" || echo "warning: could not auto-accept invitations -- run: devrepo accept $reponame" >&2
 fi
-[ -n "$upstream" ] && echo "devrepo: origin = Surxe/$reponame, upstream = $upstream"
+if [ -n "$upstream" ]; then
+    # after accept, so a private fork is already visible to dev
+    pin_gh_default "$dest" "Surxe/$reponame"
+    echo "devrepo: origin = Surxe/$reponame, upstream = $upstream"
+fi
 cd "$dest" || exit 1
 devsh
