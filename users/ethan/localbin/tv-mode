@@ -20,6 +20,9 @@
 # 5 minutes, stopping once it is connected. OFF stops that watcher and leaves
 # Bluetooth on.
 #
+# TV input (tv-mode-input, best effort): ON also wakes the TV and switches it to
+# this PC's HDMI input over ADB, in the background. OFF leaves the TV as it is.
+#
 # Order: switch outputs (plasmashell still running), wait for KWin to settle,
 # THEN stop plasmashell, edit the panels and start it (restarted on any exit).
 # Stopping it first and starting it right after the switch raced KWin: it came
@@ -50,6 +53,7 @@ SNAPSHOT="$STATE_DIR/layout.json"
 PANEL_STATE="$STATE_DIR/panels.json"
 PANELS="$(dirname "$(readlink -f "$0")")/tv-mode-panels"
 BT="$(dirname "$(readlink -f "$0")")/tv-mode-bt"
+INPUT="$(dirname "$(readlink -f "$0")")/tv-mode-input"
 LOG="$STATE_DIR/tv-mode.log"   # in ethan's own space: /tmp files owned by
                                # another user are unwritable (protected_regular)
 mkdir -p "$STATE_DIR"
@@ -96,6 +100,16 @@ wait_tv() {
     sleep 0.1
   done
   sleep 2
+}
+
+# Best effort and in the background: the TV may be off the network or waiting for
+# the adb approval, and neither should hold up the switch.
+tv_input() {
+  local err
+  if ! err="$("$INPUT" --connector "$TV" 2>&1)"; then
+    echo "$err" >>"$LOG"
+    notify "TV Mode: TV input not switched: ${err##*tv-mode-input: }"
+  fi
 }
 
 panel_err=""
@@ -161,6 +175,7 @@ case "$tv_state" in
     done < <(jq -r '.outputs[] | select(.enabled) | .name' "$SNAPSHOT")
 
     "$KSCREEN" "${args[@]}" >>"$LOG" 2>&1 || die "failed to switch to the TV"
+    tv_input &
     "$BT" on >>"$LOG" 2>&1 || notify "TV Mode: could not turn Bluetooth on"
     wait_tv enabled
     plasma_stop || die "could not stop plasmashell"
