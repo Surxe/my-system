@@ -1,0 +1,17 @@
+[Unit]
+Description=Wait for the TV dashboard's PC mode button
+Documentation=https://github.com/Surxe/my-system
+
+[Service]
+# Refused outside the dashboard windows and while TV mode is on. That is not a failure
+# and is not retried: the timer, a login or tv-mode OFF start it again.
+ExecCondition=%h/.local/bin/tv-dashboard-link check
+ExecStart=%h/.local/bin/tv-dashboard-link run
+Restart=on-failure
+RestartSec=60
+NoNewPrivileges=yes
+MemoryMax=64M
+
+[Install]
+# Covers logging in during a window; the timer covers the start of one.
+WantedBy=graphical-session.target

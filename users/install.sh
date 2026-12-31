@@ -87,6 +87,7 @@ INSTALLERS=(
   ethan-bin                # PATH executables (todo-capture) -> ethan's ~/.local/bin
   ethan-config             # ~/.config trees (fastfetch, systemd units, ...) -> ethan's ~/.config
   clip-discord             # clip-db: create Discord post spool + enable queue watcher
+  tv-dashboard-link        # TV dashboard: enable the PC side of its "PC mode" button
   claude-tts               # spoken Claude output: dev tts CLI + piper, ethan player + spool + watchers
   spotifixed               # spotifixed: reviewed package copy -> ethan's ~/.local/share; shared cache/state dirs
   desktop-entries          # .desktop launchers -> ethan's menu + desktop
