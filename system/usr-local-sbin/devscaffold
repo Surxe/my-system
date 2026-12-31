@@ -1,6 +1,6 @@
 #!/bin/bash
 # GitHub-side repo scaffolding as ethan. Creates the remote, grants the dev
-# account push access, and (best-effort) applies the master ruleset. Touches
+# account push access, and (best-effort) applies the shared rulesets. Touches
 # NOTHING under /srv/dev — all local git work is done afterwards as `dev`.
 set -euo pipefail
 export PATH=/usr/bin:/bin
@@ -15,7 +15,6 @@ fi
 
 OWNER=Surxe
 DEVACCT=Surxe-dev
-BRANCH=main
 
 usage(){
     echo "usage: devscaffold <reponame> [--public|--private]" >&2
@@ -27,27 +26,30 @@ usage(){
 NAME_RE='^[A-Za-z0-9._-]+$'
 SLUG_RE='^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$'
 
-# Steps 2+3 (collaborator + ruleset) are shared by create and fork.
+# Steps 2+3 (collaborator + rulesets) are shared by create and fork.
 grant_and_protect(){
     local name="$1" ref="$2"
 
     # 2. grant the dev automation account push (Write) access
     gh api -X PUT "repos/$OWNER/$name/collaborators/$DEVACCT" -f permission=push >/dev/null
 
-    # 3. BEST-EFFORT ruleset from the SHARED definition (same file protect-repo.sh
-    #    uses, deployed by install.sh), targeting $ref. free-plan private repos
-    #    return 403; warn + continue so the repo + collaborator still stand and no
-    #    orphan is left behind.
-    local RULESET_JSON=/usr/local/share/devscaffold/protect-core.json
-    if [ ! -r "$RULESET_JSON" ]; then
-        echo "warning: $RULESET_JSON missing — no ruleset applied (run install.sh to" \
-             "deploy it); repo + collaborator still stand" >&2
-    elif ! jq --arg r "$ref" '.conditions.ref_name.include = [$r]' "$RULESET_JSON" \
-            | gh api -X POST "repos/$OWNER/$name/rulesets" --input - >/dev/null 2>&1
-    then
-        echo "warning: could not apply ruleset to $ref — no server-side merge gate" \
-             "on this repo (free plan private repos need GitHub Pro)" >&2
-    fi
+    # 3. BEST-EFFORT rulesets from the SHARED definitions (same files protect-repo.sh
+    #    uses, deployed by install.sh), targeting $ref. require-review goes first: it
+    #    is what stops dev merging. free-plan private repos return 403; warn +
+    #    continue so the repo + collaborator still stand and no orphan is left behind.
+    local rs json
+    for rs in require-review protect-core; do
+        json=/usr/local/share/devscaffold/$rs.json
+        if [ ! -r "$json" ]; then
+            echo "warning: $json missing — $rs not applied (run install.sh to" \
+                 "deploy it); repo + collaborator still stand" >&2
+        elif ! jq --arg r "$ref" '.conditions.ref_name.include = [$r]' "$json" \
+                | gh api -X POST "repos/$OWNER/$name/rulesets" --input - >/dev/null 2>&1
+        then
+            echo "warning: could not apply $rs to $ref — no complete server-side merge" \
+                 "gate on this repo (free plan private repos need GitHub Pro)" >&2
+        fi
+    done
 }
 
 MERGE_POLICY_JSON=/usr/local/share/devscaffold/merge-policy.json
@@ -100,25 +102,25 @@ if gh repo view "$OWNER/$name" >/dev/null 2>&1; then
     echo "already exists on GitHub: $OWNER/$name" >&2; exit 1
 fi
 
-# 1. create empty remote (no branches yet), seeding it with the standard merge
-#    policy (squash-only, PR title/body as the squash commit text, auto-delete head
-#    branch on merge). Those policy fields are the SHARED definition that
-#    set-merge-policy.sh also applies to existing repos, so there is one copy to
-#    maintain; here we merge {name, private} into it to form the create body.
+# 1. create the remote with GitHub's own initial commit (auto_init: a README on the
+#    default branch), so nobody has to push to the protected branch afterwards. The
+#    standard merge policy (squash-only, PR title/body as the squash commit text,
+#    auto-merge allowed, auto-delete head branch on merge) is the SHARED definition
+#    that set-merge-policy.sh also applies to existing repos, so there is one copy to
+#    maintain; here we merge {name, private, auto_init} into it to form the create body.
 priv=false; [ "$vis" = private ] && priv=true
 if [ -r "$MERGE_POLICY_JSON" ]; then
     create_body=$(jq --arg name "$name" --argjson priv "$priv" \
-        '. + {name: $name, private: $priv}' "$MERGE_POLICY_JSON")
+        '. + {name: $name, private: $priv, auto_init: true}' "$MERGE_POLICY_JSON")
 else
     echo "warning: $MERGE_POLICY_JSON missing — creating with GitHub's default merge" \
          "policy (run install.sh to deploy it, then set-merge-policy.sh $name)" >&2
     create_body=$(jq -n --arg name "$name" --argjson priv "$priv" \
-        '{name: $name, private: $priv}')
+        '{name: $name, private: $priv, auto_init: true}')
 fi
 printf '%s' "$create_body" | gh api -X POST /user/repos --input - >/dev/null
 
-# 2+3. collaborator + ruleset. Target this brand-new repo's default branch by
-#      name -- at creation ~DEFAULT_BRANCH isn't resolvable yet.
-grant_and_protect "$name" "refs/heads/$BRANCH"
+# 2+3. collaborator + rulesets. auto_init gave the repo its default branch.
+grant_and_protect "$name" "~DEFAULT_BRANCH"
 
 echo "https://github.com/$OWNER/$name.git"   # plain remote URL only

@@ -67,7 +67,7 @@ deploy_root_tier() {
         done
     fi
 
-    # world-readable host data (the shared protect-core ruleset consumed by
+    # world-readable host data (the shared protect-core + require-review rulesets consumed by
     # devscaffold + protect-repo.sh, and the merge-policy definition consumed by
     # devscaffold + set-merge-policy.sh); mirrors the repo path under
     # system/usr-local-share/ into /usr/local/share/ preserving subdirs.

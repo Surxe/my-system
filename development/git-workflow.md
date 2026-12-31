@@ -52,17 +52,15 @@ still pushes as the Write-only `Surxe-dev` collaborator. The identity's source o
 truth is [`users/installers/dev-gitconfig.sh`](../users/installers/dev-gitconfig.sh),
 deployed by `install.sh`. (Committing the noreply value is allowed because `+noreply`
 addresses are public-by-design; real addresses stay out of the tree.)
-- **Merge gate:** rulesets on the protected branch require a PR + 1 approval, but
-  the **Repository admin role bypasses it** (`bypass_actors: [{ RepositoryRole 5,
-  always }]`). `Surxe` (the owner) holds the admin role, so ethan can always merge
-  or push directly without an approval. `Surxe-dev` is only a **Write**
-  collaborator — it does *not* have the admin role, so it stays fully gated: its
-  PRs (authored as `Surxe-dev`, unapprovable by itself) need ethan's sign-off.
-  - This is role-based, so it holds regardless of whether the protected branch is
-    `main`, `master`, or `dev`.
-  - Fully airtight "dev cannot click merge even after approval" additionally
-    needs *Restrict who can push to matching branches → ethan only*, which on
-    private personal repos requires **GitHub Pro**.
+- **Merge gate:** two rulesets on the protected branch.
+  - `require-review` requires 1 approval. The **Repository admin role is exempt**, so
+    `Surxe` (the owner) merges, or enables auto-merge, with no review. `Surxe-dev` is
+    only a **Write** collaborator and cannot approve its own PRs, so it cannot merge
+    them.
+  - `protect-core` requires a PR and any status checks the repo has. **Nobody
+    bypasses it**, so `Surxe` cannot skip CI or push directly either.
+  - Enabling auto-merge accepts whatever is on the PR when it merges, including
+    commits `Surxe-dev` pushes afterwards. Enable it when dev has finished pushing.
 
 ### Merge gate on a free plan (current reality)
 
@@ -83,23 +81,29 @@ gate. On 403 `devscaffold` warns and continues so the repo + collaborator still 
 created (no orphan repos). Revisit via GitHub Pro or the fork model if enforced
 gating on private repos becomes necessary.
 
-## `main` ruleset (per repo)
+## Rulesets (per repo)
 
-Settings → Rules → Rulesets, target branch `main`. `devscaffold` (below)
-applies this automatically via `gh api` on a **best-effort** basis — see
-"Merge gate on a free plan" above for why it silently no-ops on private repos:
+Settings → Rules → Rulesets, on the default branch. `devscaffold` (below) applies
+both via `gh api` on a **best-effort** basis — see "Merge gate on a free plan" above
+for why they no-op on private repos. Definitions:
+[`system/usr-local-share/devscaffold/`](../system/usr-local-share/devscaffold/).
 
-- Require a pull request before merging
-- Require approvals: 1
-- Block force pushes
-- Restrict deletions
-- Bypass list: **Repository admin role** (`actor_id 5`, `bypass_mode: always`).
-  This exempts `Surxe` (owner/admin) so ethan can always merge; `Surxe-dev` is a
-  Write collaborator, not admin, so it is **not** exempt and stays gated.
+| Ruleset | Rules | Bypass list |
+| --- | --- | --- |
+| `require-review` | 1 approval | Repository admin role (`actor_id 5`), `exempt` |
+| `protect-core` | PR required (0 approvals), no force-push, no deletion, plus the repo's own status checks | empty |
 
-To retrofit this bypass onto existing repos, run
-[`scripts/grant-admin-ruleset-bypass.sh`](../scripts/grant-admin-ruleset-bypass.sh)
-as ethan (dry-run by default; `--apply` to commit the change).
+- **Two rulesets** because an exemption covers a whole ruleset: in one, `Surxe` would
+  skip CI along with the review.
+- **`exempt`, not `always`:** GitHub does not evaluate an exempt actor against the
+  ruleset, so auto-merge works. Auto-merge never uses an `always` bypass.
+
+Apply them to existing repos with
+[`scripts/protect-repo.sh <repo>...`](../scripts/protect-repo.sh) as ethan
+(`--dry-run` shows the payloads). It keeps a repo's extra `protect-core` rules, such as
+required status checks. It skips the repos whose pipelines push to the default branch as
+`Surxe` (`DIRECT_PUSH` in the script): `WRFrontiersDB-Data` and
+`WRFrontiers-Discount-Visualizer` keep the single older ruleset with the admin bypass.
 
 ## Authentication
 
@@ -135,7 +139,7 @@ two-identity split above.
 
 **Design:** a single root-owned wrapper, invokable by `dev` as `ethan` through one
 narrow `sudo` rule. It performs only GitHub-*account* actions and writes **nothing**
-under `/srv/dev`; once the empty remote exists and `Surxe-dev` is a collaborator,
+under `/srv/dev`; once the remote exists and `Surxe-dev` is a collaborator,
 all local git (clone/init/commit/push) runs as the ordinary `dev` identity with the
 dev PAT. Ethan's PAT therefore never touches the filesystem tree and there is no
 ambient auth to leak.
@@ -155,12 +159,12 @@ performed by the invitee, so it happens on the dev side via `devrepo accept`
 ### The wrapper — [`system/usr-local-sbin/devscaffold`](../system/usr-local-sbin/devscaffold)
 
 Deployed to `/usr/local/sbin/devscaffold` (`root:root 0755`) by `install.sh`. As
-ethan it, in order: (1) creates the empty remote via REST `POST /user/repos`
+ethan it, in order: (1) creates the remote, with GitHub's initial README commit, via REST `POST /user/repos`
 (**not** `gh repo create`, whose GraphQL `createRepository` needs full `repo` even
 for public repos), seeding it with the shared merge policy (squash-only +
 auto-delete merged branches) from
 [`system/usr-local-share/devscaffold/merge-policy.json`](../system/usr-local-share/devscaffold/merge-policy.json);
-(2) grants `Surxe-dev` push access; (3) **best-effort** applies the `main` ruleset —
+(2) grants `Surxe-dev` push access; (3) **best-effort** applies the two rulesets —
 on a free plan this 403s for private repos, so it warns and continues rather than
 abort (no orphan repos; see "Merge gate on a free plan"). It prints only the plain
 remote URL. Read the file for the exact code.
@@ -168,7 +172,7 @@ remote URL. Read the file for the exact code.
 `devscaffold --fork <owner>/<repo> [<name>]` (behind `devrepo fork`) swaps step (1)
 for `POST /repos/<owner>/<repo>/forks` into `Surxe`, polls until the async fork has
 branches, then `PATCH`es the same merge-policy JSON onto it; steps (2) and (3) are
-shared, with the ruleset targeting `~DEFAULT_BRANCH` (which a fork already has).
+shared, with the rulesets targeting `~DEFAULT_BRANCH`.
 Both modes validate names/slugs against a fixed character set before anything
 reaches `gh api`. Forking needs ethan's token to *see* the source (a private
 upstream must be shared with `Surxe`); a fine-grained PAT scoped to `Surxe` only may

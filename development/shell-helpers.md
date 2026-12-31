@@ -25,9 +25,9 @@ and the two-identity git split in [git-workflow.md](git-workflow.md).
 | `devperms [dir]` | Fix shared perms on a repo or a `/srv/dev/projects` project via `sudo /usr/local/sbin/devperms` (defaults to `$PWD`). |
 | `devsafe_ethan [dir]` | Idempotently add `dir` to git `safe.directory` for **ethan** (`~/.gitconfig`). |
 | `devsafe_dev [dir]` | Same, but for **dev** — runs git as `sudo -u dev -H` so it writes `/home/dev/.gitconfig`. |
-| `devrepo new <repo> [--private\|--public]` | Create the GitHub remote via `devscaffold` (as ethan, **default public**), then local `git init -b main` + `remote add origin` + empty initial commit + `push -u origin main` (seeds & connects `main` on both sides), perms + both safe-dirs + `devrepo accept` + `devsh`. |
+| `devrepo new <repo> [--private\|--public]` | Create the GitHub remote via `devscaffold` (as ethan, **default public**), with an initial README commit, then `git clone` it, perms + both safe-dirs + `devrepo accept` + `devsh`. |
 | `devrepo clone <profile>/<repo>` | `git clone https://github.com/<profile>/<repo>.git` (HTTPS) into `/srv/dev/repos/<repo>`, then perms + both safe-dirs + `devsh` (plus `devrepo accept` only when `<profile>` is `Surxe`). Repo must already exist on GitHub. |
-| `devrepo fork <profile>/<repo> [<newname>]` | Like `new`, but seeded from an existing repo: `devscaffold --fork` (as ethan) forks it into `Surxe` (all branches), applies the shared merge policy, adds `Surxe-dev`, and applies the ruleset to the default branch. Then `git clone` the `Surxe` fork into `/srv/dev/repos/<newname or repo>`, add `upstream` -> the source repo, and run the same tail as `new` (perms + both safe-dirs + `devrepo accept` + `devsh`). |
+| `devrepo fork <profile>/<repo> [<newname>]` | Like `new`, but seeded from an existing repo: `devscaffold --fork` (as ethan) forks it into `Surxe` (all branches), applies the shared merge policy, adds `Surxe-dev`, and applies the rulesets to the default branch. Then `git clone` the `Surxe` fork into `/srv/dev/repos/<newname or repo>`, add `upstream` -> the source repo, and run the same tail as `new` (perms + both safe-dirs + `devrepo accept` + `devsh`). |
 | `devrepo accept [<repo>]` | As **dev**: accept any pending `Surxe-dev` repository-collaborator invitations, using the dev PAT from dev's credential store. With `<repo>`, waits up to 20s for that invite. Idempotent. Formerly the `devaccept` function. |
 | `devrepo -h` / `--help` | Print usage (also `devrepo help`, `devrepo <mode> --help`). |
 
@@ -55,23 +55,17 @@ creds involved.
 
 ### `devrepo new` → `devscaffold` (creating the GitHub remote)
 
-`devrepo new` doesn't just `git init` a bare local repo — it creates the matching
-remote under `Surxe`, grants `Surxe-dev` push access, and applies the `main`
-ruleset. Those account-side actions need **ethan's** PAT, so it calls the
+`devrepo new` creates the remote under `Surxe`, grants `Surxe-dev` push access,
+applies the rulesets, and clones the result. Those account-side actions need **ethan's** PAT, so it calls the
 root-owned wrapper `/usr/local/sbin/devscaffold` via a narrow `sudo -u ethan` rule:
 
 ```bash
 url="$(sudo -u ethan -H /usr/local/sbin/devscaffold "$reponame" "${2:-}")" || exit 1
-git init -b main "$dest"
-git -C "$dest" remote add origin "$url"
-git -C "$dest" commit --allow-empty -m "Initial commit"
-GIT_TERMINAL_PROMPT=0 git -C "$dest" push -u origin main
+git clone "$url" "$dest"
 ```
 
-The empty initial commit gives the freshly-created (branchless) remote a `main`
-to receive; `push -u` makes local `main` track `origin/main`, and — since the
-push is the repo's first — sets `main` as GitHub's default branch. ethan owns the
-repo, so the admin bypass on the `main` ruleset lets this first direct push land.
+GitHub makes the initial commit (`auto_init`: a README), because nobody can push
+directly to the default branch once `protect-core` is on it.
 
 The wrapper touches nothing under `/srv/dev`; everything local stays on the dev
 identity. Full script, sudoers rule, and rationale (including why an ambient
