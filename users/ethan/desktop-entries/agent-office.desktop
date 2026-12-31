@@ -1,0 +1,12 @@
+[Desktop Entry]
+# source: my-system  # hand-maintained (do not regenerate via add-shortcut)
+# No terminal: the launcher returns once the page is open, and reports errors in a dialog.
+# StartupNotify is off because the only window it opens is the browser's.
+Type=Application
+Name=Agent Office
+Comment=Open the 3D office of Claude workers, starting it first if needed
+Exec=/home/ethan/.local/bin/agent-office
+Icon=/srv/dev/repos/my-system/users/ethan/desktop-entries/assets/agent-office.svg
+Terminal=false
+StartupNotify=false
+Categories=Development;
