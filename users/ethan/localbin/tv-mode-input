@@ -8,6 +8,9 @@ hard-coded about the network or the port:
 
   - address: the last one that worked, else found by mDNS (the TV's AirPlay
     record carries its model). The port is adb's usual 5555.
+  - wake: in standby the TV drops off the network within a minute, so adb cannot
+    reach it; a Wake-on-LAN packet can. The MAC is remembered from the last run
+    that found the TV on. Needs Energy Modes > Optimized on the TV (tested there).
   - input: the TV puts its HDMI port number in the EDID it sends the PC (CEC
     physical address 1.0.0.0 = HDMI 1); the TV's own input list maps that port to
     its hardware id.
@@ -32,6 +35,7 @@ TV_MODEL = b"model=55QM7L"        # in the mDNS record
 TV_PRODUCT = "Smart TV Pro"       # ro.product.model
 ADB_PORT = "5038"
 APPROVE_SECS = 45
+WAKE_SECS = 40                    # adb answers about 15 s after the packet
 STATE_DIR = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "tv-mode")
 CACHE = os.path.join(STATE_DIR, "tv-address")
 
@@ -100,22 +104,64 @@ def connect(ip):
     die("not approved on the TV: accept 'Allow debugging?' there (tick 'always allow') and retry")
 
 
+def reachable(ip):
+    try:
+        socket.create_connection((ip, 5555), timeout=1).close()
+        return True
+    except OSError:
+        return False
+
+
+def mac_of(ip):
+    out = subprocess.run(["ip", "neigh", "show", ip], stdout=subprocess.PIPE, text=True).stdout
+    m = re.search(r"lladdr ((?:[0-9a-f]{2}:){5}[0-9a-f]{2})", out)
+    return m.group(1) if m else ""
+
+
+def wake(mac):
+    packet = b"\xff" * 6 + bytes.fromhex(mac.replace(":", "")) * 16
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        for _ in range(3):
+            s.sendto(packet, ("255.255.255.255", 9))
+
+
+def wake_and_connect(ip, mac):
+    """Wake the TV and wait until adb answers (it is "offline" for a while)."""
+    end = time.monotonic() + WAKE_SECS
+    while time.monotonic() < end:
+        if not reachable(ip):
+            wake(mac)
+            time.sleep(1)
+            continue
+        adb("disconnect", ip + ":5555")
+        serial = connect(ip)
+        if serial:
+            return serial
+        time.sleep(2)
+    return None
+
+
 def find_tv():
-    cached = ""
+    ip = mac = ""
     if os.path.exists(CACHE):
         with open(CACHE) as f:
-            cached = f.read().strip()
-    serial = connect(cached) if cached else None
-    if not serial:
-        ip = discover()
-        if not ip:
-            die("TV not found on the network")
+            ip, mac = (f.read().split() + ["", ""])[:2]
+    serial = None
+    if ip and reachable(ip):
         serial = connect(ip)
+    if not serial:
+        found = discover()
+        if found:
+            ip, serial = found, connect(found)
+        if not serial and ip and (found or mac):
+            serial = wake_and_connect(ip, mac or mac_of(ip))
         if not serial:
-            die("TV found, but it refuses adb: is USB debugging on?")
-        os.makedirs(STATE_DIR, exist_ok=True)
-        with open(CACHE, "w") as f:
-            f.write(ip + "\n")
+            die("TV found, but it refuses adb: is USB debugging on?" if found
+                else "TV not found on the network, and it did not wake up")
+    os.makedirs(STATE_DIR, exist_ok=True)
+    with open(CACHE, "w") as f:
+        f.write("%s %s\n" % (ip, mac_of(ip) or mac))
     return serial
 
 
