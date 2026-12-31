@@ -1,0 +1,11 @@
+[Unit]
+Description=Connect to the TV dashboard when its windows start
+
+[Timer]
+# Same start times as the home-server's hs-tv-dashboard-on.timer. The service ends by
+# itself when the window does.
+OnCalendar=*-*-* 08:00:00 America/Chicago
+OnCalendar=*-*-* 17:00:00 America/Chicago
+
+[Install]
+WantedBy=timers.target
