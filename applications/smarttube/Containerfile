@@ -1,0 +1,24 @@
+# Build environment for SmartTube. Holds tools only: no source, no keys.
+# Versions follow SmartTube's SharedModules/constants.gradle and gradle-wrapper.properties.
+FROM docker.io/library/eclipse-temurin:17-jdk@sha256:ef67070e3ad513fcf1573f5df0ae7c9732cf9f6e75e818f6d2a63a5009ab034d
+
+RUN apt-get update && apt-get install -y --no-install-recommends unzip && rm -rf /var/lib/apt/lists/*
+
+# Gradle is installed here because the repo's gradle-wrapper.jar is from Gradle 1.6 (2013)
+# and matches no published checksum. SDK checksums are from Google's repository2-3.xml.
+RUN set -eu; cd /tmp; \
+    curl -fsSLo gradle.zip https://services.gradle.org/distributions/gradle-7.5-bin.zip & \
+    curl -fsSLo platform.zip https://dl.google.com/android/repository/platform-34-ext7_r03.zip & \
+    curl -fsSLo tools.zip https://dl.google.com/android/repository/build-tools_r30.0.3-linux.zip & \
+    wait; cd /tmp; \
+    echo "cb87f222c5585bd46838ad4db78463a5c5f3d336e5e2b98dc7c0c586527351c2  gradle.zip" | sha256sum -c; \
+    echo "1f2e9478d6a7601425ceaa553311dc43191f103d  platform.zip" | sha1sum -c; \
+    echo "2076ea81b5a2fc298ef7bf85d666f496b928c7f1  tools.zip" | sha1sum -c; \
+    mkdir -p /opt/sdk/platforms /opt/sdk/build-tools p t; \
+    unzip -q gradle.zip -d /opt; unzip -q platform.zip -d p; unzip -q tools.zip -d t; \
+    mv p/* /opt/sdk/platforms/android-34; mv t/* /opt/sdk/build-tools/30.0.3; \
+    rm -rf /tmp/*
+
+ENV ANDROID_HOME=/opt/sdk GRADLE_USER_HOME=/gradle HOME=/tmp \
+    PATH=/opt/gradle-7.5/bin:/opt/sdk/build-tools/30.0.3:/opt/java/openjdk/bin:/usr/sbin:/usr/bin:/sbin:/bin
+WORKDIR /src
