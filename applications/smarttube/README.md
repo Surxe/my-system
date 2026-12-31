@@ -26,8 +26,31 @@ on the TV; the PC only builds and installs it.
   group). Losing it means uninstalling the app, and its settings, to install a new build.
   It is with dev, not ethan, by Ethan's choice: it can only sign this one app.
   Signing runs in a separate offline container, so the build never sees it.
-- **Updating:** `git pull`, then `git submodule update --init --recursive`,
-  review the changes and rebuild. If the build then fails on a missing SDK or
-  Gradle version, update `Containerfile` to match upstream.
+- **Updating:** see below. If the build then fails on a missing SDK or Gradle
+  version, update `Containerfile` to match upstream.
 - **Removing it:** `podman volume rm smarttube-gradle` and
   `podman image rm localhost/smarttube-build`.
+
+## The fork
+
+The clone is Ethan's fork: `origin` is `Surxe/SmartTube`, `upstream` is
+`yuliskov/SmartTube`. `git pull` only gets our own changes. To get new releases:
+
+```bash
+git switch master && git pull && git fetch upstream
+git switch -c sync-upstream && git merge upstream/master
+git submodule update --init --recursive
+```
+
+Review, build, try it on the TV, then open a PR.
+
+- **Merge a sync PR with a merge commit, not a squash.** A squash drops the link
+  to upstream, so the next sync repeats the same conflicts. The fork allows only
+  squash merges: turn on "Allow merge commits" in its settings first. Feature PRs
+  can still be squashed.
+- **PRs go to the fork.** `gh repo set-default --view` must say `Surxe/SmartTube`,
+  otherwise `gh pr create` can target the original public project.
+- **Submodules are not forked.** They still point at yuliskov's repos, so a change
+  inside `MediaServiceCore` or `SharedModules` needs a fork of that repo too. Our
+  code stays in the main repo for that reason.
+- **The fork is public.** Never commit the signing key or the TV's address.
