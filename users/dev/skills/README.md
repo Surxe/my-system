@@ -34,6 +34,9 @@ skills/
 - **brainstorm** — divergent precursor to `/plan`. Given a feature idea, surfaces
   adjacent ideas, pros/cons, and open questions in one sharp pass, ending with a
   nudge to go deeper. Instructions-only (no helper script).
+- **tv-patch** — keep the TV's ad-removal patch in place over ADB. Compares the
+  TV with the declared `tv-patch/tv-patch.conf`, re-applies anything that was
+  re-enabled and flags new packages, via `tv-patch/tv-patch`. Run about monthly.
 - **valheim-mod** — add, update, or remove a BepInEx mod for Valheim. Shares the
   game/BepInEx paths and the dev->ethan boundary (stage in
   `/srv/dev/scratch/valheim-mods/`, hand ethan a `!bash` command), plus the
