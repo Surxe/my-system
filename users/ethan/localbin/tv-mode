@@ -135,9 +135,12 @@ die() {
   exit 1
 }
 
+# In the background and time-limited: tv-mode restarts plasmashell, which draws
+# the popup, so kdialog can miss the close signal and would then wait forever.
 notify() {
   echo "$1"
-  command -v kdialog >/dev/null 2>&1 && kdialog --passivepopup "$1" 5 2>/dev/null || true
+  command -v kdialog >/dev/null 2>&1 || return 0
+  timeout 15 kdialog --passivepopup "$1" 5 >/dev/null 2>&1 &
 }
 
 [ -n "$KSCREEN" ] || die "kscreen-doctor not found"
