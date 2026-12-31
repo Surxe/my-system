@@ -4,8 +4,7 @@
 # Valheim. One cycle (repeats until toggled off; first click is immediate):
 #   click, INTERVAL, click, INTERVAL, click, INTERVAL, click, 2 s, Z, 2 s,
 #   click, 2 s, X, then the rest of INTERVAL so the cycle is INTERVAL x 4 long.
-# Bound to CapsLock (xkb caps:menu turns CapsLock into Menu; the global shortcut
-# binds Menu to this launcher), so running it again stops the clicker.
+# Run from its launcher (no hotkey); running it again stops the clicker.
 #
 # Runs AS ethan. Clicks are injected with ydotool, which needs its daemon
 # (ydotoold, the packaged ydotool.service user unit) - started here on demand
