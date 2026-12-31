@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# agent-office -- open the 3D agent office (agent-harness-3d), starting it first if needed.
+#
+#   agent-office         start it in the background if it is not running, then open the page
+#   agent-office down    stop it; the workers keep going
+#
+# Runs AS ethan only to open the browser. The office itself runs as `dev`: its repo is
+# dev-writable, so running it as ethan would execute dev-tree code with ethan's
+# privileges, and the workers it starts are dev's Claude sessions.
+#
+# This is the review-gated COPY in ethan's ~/.local/bin (deployed by
+# my-system/users/install.sh -- ethan-bin copies every localbin file).
+set -uo pipefail
+
+case "${1:-up}" in
+    up | down) command=${1:-up} ;;
+    *) sed -n '2,5p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+esac
+
+# Started from an icon there is no terminal to read an error in.
+fail() {
+    if [ -t 2 ]; then printf 'agent-office: %s\n' "$1" >&2; else kdialog --title "Agent office" --error "$1"; fi
+    exit 1
+}
+
+# sudo's PATH has neither dev's node nor claude, and the workers inherit this PATH.
+errors=$(mktemp) || exit 1
+trap 'rm -f "$errors"' EXIT
+# shellcheck disable=SC2016  # expanded by the inner shell, on purpose
+answer=$(sudo -n -u dev -H bash -c '
+    . "$HOME/.nvm/nvm.sh" >/dev/null
+    export PATH="$HOME/.local/bin:$PATH"
+    umask 002
+    cd /srv/dev/repos/agent-harness-3d || exit 1
+    exec node bin/office.js "$1"
+' _ "$command" 2>"$errors") || fail "$(tail -n 15 "$errors")"
+
+[ "$command" = down ] && { printf '%s\n' "$answer"; exit 0; }
+
+# dev chooses this text, so open it only if it is the local page and nothing else.
+[[ $answer =~ ^http://127\.0\.0\.1:[0-9]+/\?token=[A-Za-z0-9_-]+$ ]] || fail "Unexpected answer from the office: $answer"
+exec xdg-open "$answer"

@@ -15,6 +15,7 @@
 #               users/dev/memory/<proj>/* -> ~dev/.agents/memory/* + ~dev/.dsh/memory/* (copy; Claude via symlink, dsh via memory-standard)
 #               users/dev/mcp/*.json     -> dev's Claude MCP servers    (claude mcp reconcile; dev's own config)
 #               users/dev/localbin/*     -> ~dev/.local/bin/*          (copy, 0755; on PATH)
+#               users/dev/.config/**     -> ~dev/.config/**            (copy 0644; e.g. agent-office)
 #               users/dev/.bashrc.d/*    -> ~dev/.bashrc.d/*           (copy; box-specific, additive alongside dev-env's)
 #               (git identity)           -> ~dev/.gitconfig user.*     (git config --global; commits credit Surxe)
 #               (cross-repo) todo/bin/todo -> ~dev/.local/bin/todo     (copy; dev's own home)
@@ -104,6 +105,7 @@ INSTALLERS=(
   dev-bashrc               # dev's box-specific .bashrc.d modules (todo sync, hs) -> ~dev/.bashrc.d
   dev-mcp                  # dev's Claude MCP servers (reconcile from users/dev/mcp/*.json)
   dev-ssh                  # copy ethan's todo/home-server SSH config + key into dev's ~/.ssh
+  dev-config               # ~/.config trees (agent-office) -> dev's ~/.config
   dev-bin                  # dev's PATH executables (new) -> ~dev/.local/bin via sudo -u dev
   todo-dev                 # copies todo/bin/todo -> dev's ~/.local/bin via sudo -u dev
   dev-todo-sync            # dev's todo hub sync: user path/service + 'hub' remote + linger
