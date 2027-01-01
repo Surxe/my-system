@@ -1,11 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect x="2" y="2" width="60" height="60" rx="12" fill="#6d7f86"/>
-  <rect x="24" y="12" width="32" height="22" rx="3" fill="#17181c"/>
-  <path d="M29 18l5 4-5 4" fill="none" stroke="#3ddc84" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M38 27h9" stroke="#d6d3cd" stroke-width="3" stroke-linecap="round"/>
-  <rect x="38" y="34" width="4" height="6" fill="#333333"/>
-  <circle cx="15" cy="23" r="6" fill="#f0c9a0"/>
-  <path d="M7 40v-4a8 6 0 0 1 16 0v4z" fill="#d9534f"/>
-  <rect x="5" y="40" width="54" height="5" rx="1.5" fill="#c79a63"/>
-  <path d="M10 45v10M54 45v10" stroke="#8d6a40" stroke-width="4"/>
+  <!-- The stapler in Jell-O, from The Office (US) -->
+  <ellipse cx="32" cy="54" rx="30" ry="7" fill="#b9c3c9"/>
+  <ellipse cx="32" cy="52" rx="30" ry="7" fill="#f4f6f7"/>
+  <path d="M13 14Q14 8 20 8H44Q50 8 51 14L58 47Q58 54 32 54T6 47Z" fill="#f5c518"/>
+  <path d="M13 14Q14 8 20 8H44Q50 8 51 14Q50 18 32 18T13 14Z" fill="#ffe36b"/>
+  <g transform="rotate(-8 32 35)">
+    <path d="M14 41H50V45H14Z" fill="#17181c"/>
+    <path d="M43 32H50V42H43Z" fill="#17181c"/>
+    <path d="M15 35L46 31V35L15 38Z" fill="#aeb6bb"/>
+    <path d="M13 30Q13 27 17 26L45 22Q51 22 51 28V32L14 36Z" fill="#2b2d33"/>
+    <path d="M18 29L44 25" stroke="#70757f" stroke-width="2" stroke-linecap="round"/>
+  </g>
+  <path d="M13 14L6 47Q6 54 32 54T58 47L51 14Q50 18 32 18T13 14Z" fill="#f5c518" opacity=".28"/>
+  <path d="M15 22L11 43" stroke="#fff6c2" stroke-width="3" stroke-linecap="round" opacity=".85"/>
 </svg>
