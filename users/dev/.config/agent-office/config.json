@@ -1,4 +1,9 @@
 {
   "project": "/srv/dev",
-  "projectsDir": "/srv/dev/repos"
+  "projectsDir": "/srv/dev/repos",
+  "server": { "host": "home-server", "project": "/srv/dev", "projectsDir": "/srv/dev/repos" },
+  "todo": "/home/dev/.local/bin/todo",
+  "sweep": true,
+  "merged": true,
+  "syncBox": "/home/dev/.agents/skills/merged/sync-box.sh"
 }
