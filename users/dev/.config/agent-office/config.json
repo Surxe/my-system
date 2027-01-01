@@ -5,5 +5,5 @@
   "todo": "/home/dev/.local/bin/todo",
   "sweep": true,
   "merged": true,
-  "syncBox": "/home/dev/.agents/skills/merged/sync-box.sh"
+  "syncBox": "/home/dev/.agents/bin/sync-box.sh"
 }

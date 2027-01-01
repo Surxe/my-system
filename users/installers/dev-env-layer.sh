@@ -3,7 +3,7 @@ set -euo pipefail
 source "$(cd "$(dirname "$(readlink -f "$0")")" && pwd)/common.sh"
 
 # --- dev-env-layer: deploy the shared dev-environment layer from dev-env repo
-#     (skills pr/merged/brainstorm, cc launcher, statusline, universal memories).
+#     (skills pr/brainstorm, cc launcher, statusline, universal memories).
 #     The dev-env/install.sh handles all the logic; this is just the hookpoint. ---
 DEV_ENV_REPO="${REPO_ROOT}/../dev-env"
 [ -d "$DEV_ENV_REPO" ] || { say "dev-env-layer: no dev-env repo at $DEV_ENV_REPO — skipping"; return 0; }
